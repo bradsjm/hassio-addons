@@ -1,24 +1,22 @@
 # AGENTS.md
 
-This repository contains Home Assistant add-ons for Hyperion.NG, OpenCode, and OpenChamber.
+This repository contains Home Assistant add-ons for Hyperion.NG, MCPX, and T3 Code.
 Use this file as the primary guide for agentic coding work here.
 
 ## Repo Overview
 
-- Add-on paths: `addon-hyperion-ng/`, `addon-opencode/`, `addon-openchamber/`
+- Add-on paths: `addon-hyperion-ng/`, `addon-mcpx/`, `addon-t3code/`
 - Core metadata: `repository.json`
 - Hyperion config: `addon-hyperion-ng/config.yaml`
 - Hyperion container definition: `addon-hyperion-ng/Dockerfile`
 - Hyperion runtime entrypoint: `addon-hyperion-ng/run.sh`
-- OpenCode config: `addon-opencode/config.yaml`
-- OpenCode build metadata: `addon-opencode/build.yaml`
-- OpenCode container definition: `addon-opencode/Dockerfile`
-- OpenCode runtime entrypoint: `addon-opencode/rootfs/etc/services.d/opencode/run`
-- OpenChamber config: `addon-openchamber/config.yaml`
-- OpenChamber build metadata: `addon-openchamber/build.yaml`
-- OpenChamber container definition: `addon-openchamber/Dockerfile`
-- OpenChamber runtime entrypoint: `addon-openchamber/rootfs/etc/services.d/openchamber/run`
-- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `.github/scripts/*`
+- MCPX config: `addon-mcpx/config.yaml`
+- MCPX container definition: `addon-mcpx/Dockerfile`
+- MCPX runtime entrypoint: `addon-mcpx/rootfs/etc/services.d/mcpx/run`
+- T3 Code config: `addon-t3code/config.yaml`
+- T3 Code container definition: `addon-t3code/Dockerfile`
+- T3 Code services (s6-rc): `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/` (`init-t3code`, `t3code`, `t3code-pairing`)
+- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `addon-t3code/download-t3code.sh`, `.github/scripts/*`
 
 ## Build / Lint / Test Commands
 
@@ -33,17 +31,8 @@ Use the scripts below for validation and smoke testing.
 - Validate the Hyperion aarch64 build:
   `docker buildx build --pull --platform linux/arm64 --build-arg BUILD_VERSION=2.2.1 --build-arg BUILD_ARCH=aarch64 --output type=cacheonly addon-hyperion-ng`
 
-- Build OpenCode add-on image for a single architecture:
-  `./.github/scripts/build-opencode.sh amd64`
-
-- Build all OpenCode architectures:
-  `./.github/scripts/build-opencode.sh all`
-
-- Build OpenChamber add-on image for a single architecture:
-  `./.github/scripts/build-openchamber.sh amd64`
-
-- Build all OpenChamber architectures:
-  `./.github/scripts/build-openchamber.sh all`
+- Build the T3 Code image for the local architecture (`BUILD_VERSION` is the T3 Code release in `addon-t3code/config.yaml`; use `BUILD_ARCH=amd64` on x86-64):
+  `docker build --build-arg BUILD_ARCH=aarch64 --build-arg BUILD_VERSION=0.1.15 -t local/addon-t3code:0.1.15 addon-t3code`
 
 Notes:
 - Hyperion CI uses the pinned `home-assistant/builder` composite actions to publish `docker.io/bradsjm/addon-hyperion-ng` as a multi-architecture manifest on pushes to `main`.
@@ -58,6 +47,9 @@ There is no formal test suite. Use the download script to validate release asset
 Examples:
 - `mkdir -p /tmp/hyperion-test`
 - `./addon-hyperion-ng/download-hyperion.sh 2.2.1 amd64 /tmp/hyperion-test`
+
+- Smoke-test a built T3 Code image (starts a container, applies options, checks the server, the tools, and the pairing link):
+  `./addon-t3code/tests/smoke.sh local/addon-t3code:0.1.15`
 
 ### Version Update Helper
 
@@ -131,7 +123,8 @@ This script reads and atomically updates the top-level version in `addon-hyperio
 
 ## CI / GitHub Actions
 
-- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-opencode.yml`, `addon-openchamber.yml`
+- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-mcpx.yml`
+- The T3 Code add-on has no workflow and no published image. Home Assistant builds it on the device.
 - Hyperion CI validates the configured release assets, builds each supported architecture, and publishes a generic manifest only from `main` pushes.
 - CI uses helper scripts in `.github/scripts/`.
 

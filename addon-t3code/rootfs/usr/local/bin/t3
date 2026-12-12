@@ -1,0 +1,20 @@
+#!/bin/bash
+# ==============================================================================
+# Run the active T3 Code runtime.
+# The active version is the one that the T3 Code launcher selected. It is newer
+# than the image version after a paired client updated the server.
+# ==============================================================================
+
+set -euo pipefail
+
+# Runtime bundled in the image, used when no usable active version is recorded.
+runtime_dir="/opt/t3code/${T3CODE_IMAGE_VERSION}"
+
+# Version that the launcher recorded as active, empty when there is no state.
+active_version=$(jq -r '.activeVersion // empty' "${T3CODE_HOME}/runtime/service-state.json" 2>/dev/null || true)
+
+if [[ -n "${active_version}" && -x "${T3CODE_HOME}/runtime/versions/${active_version}/t3" ]]; then
+  runtime_dir="${T3CODE_HOME}/runtime/versions/${active_version}"
+fi
+
+exec "${runtime_dir}/t3" "$@"

@@ -1,0 +1,91 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Write a pairing link for another T3 Code app to the app log.
+# This is a service, not a setup step, so that s6 can stop it while it waits
+# for the server. It never fails: the server stays usable without a logged link.
+# ==============================================================================
+
+# Options that the user saved.
+readonly options_file=/data/options.json
+# Address of the server inside the container.
+readonly local_url="http://127.0.0.1:${T3CODE_PORT}"
+# Lifetime of the pairing link.
+readonly pairing_ttl=15m
+
+# Wait until the server answers. The first start runs database migrations.
+wait_for_server() {
+  # Remaining attempts, 2 seconds apart.
+  local attempts=90
+
+  while ((attempts-- > 0)); do
+    if curl --fail --silent --output /dev/null --max-time 5 "${local_url}/"; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# Print the address that other devices use to reach the server.
+# Prints nothing when the address is unknown.
+public_base_url() {
+  # Address from the public_url option.
+  local public_url
+  # First IPv4 address of the Home Assistant host.
+  local host_address
+  # Host port that the user mapped to the server port.
+  local host_port
+
+  public_url=$(jq -r '.public_url // empty' "${options_file}")
+  if [[ -n "${public_url}" ]]; then
+    echo "${public_url%/}"
+    return 0
+  fi
+
+  host_address=$(bashio::network.ipv4_address 2>/dev/null | head -n 1 | cut -d/ -f1) || true
+  host_port=$(bashio::app.port "${T3CODE_PORT}" 2>/dev/null) || true
+  if [[ "${host_address}" =~ ^[0-9.]+$ && "${host_port}" =~ ^[0-9]+$ ]]; then
+    echo "http://${host_address}:${host_port}"
+  fi
+}
+
+main() {
+  # Address that other devices use to reach the server.
+  local base_url
+  # Arguments of the pairing command.
+  local -a pairing_args=(auth pairing create --ttl "${pairing_ttl}" --label "Home Assistant")
+  # Output of the pairing command.
+  local pairing_output
+
+  if [[ "$(jq -r '.log_pairing_link' "${options_file}")" != "true" ]]; then
+    return 0
+  fi
+
+  if ! wait_for_server; then
+    bashio::log.warning "T3 Code did not answer on ${local_url} within 3 minutes. No pairing link was created. Restart the app to try again."
+    return 0
+  fi
+
+  base_url=$(public_base_url)
+  if [[ -n "${base_url}" ]]; then
+    pairing_args+=(--base-url "${base_url}")
+  fi
+
+  if ! pairing_output=$(t3 "${pairing_args[@]}" 2>&1); then
+    bashio::log.warning "Could not create a pairing link: ${pairing_output}"
+    return 0
+  fi
+
+  bashio::log.info "Pair another T3 Code app with this server (valid for ${pairing_ttl}):"
+  while IFS= read -r line; do
+    bashio::log.info "  ${line}"
+  done <<< "${pairing_output}"
+  if [[ -z "${base_url}" ]]; then
+    bashio::log.info "  The server address is unknown. Open http://<Home Assistant address>:<port>/pair#token=<token>, or set the Public URL option."
+  fi
+}
+
+main
+# s6 restarts a service that exits, which would create another pairing link.
+exec sleep infinity
