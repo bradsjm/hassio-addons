@@ -14,10 +14,19 @@ readonly image_runtime_dir="/opt/t3code/${T3CODE_IMAGE_VERSION}"
 readonly versions_dir="${T3CODE_HOME}/runtime/versions"
 # File where the T3 Code launcher records the active version.
 readonly state_file="${T3CODE_HOME}/runtime/service-state.json"
-# Directory from which s6 loads the environment of every later service.
-readonly container_env_dir=/var/run/s6/container_environment
-# Variables that the image owns. An env_vars entry cannot change them.
-readonly reserved_names='^(PATH|HOME|T3CODE_HOME|T3CODE_HOST|T3CODE_PORT|T3CODE_IMAGE_VERSION|SUPERVISOR_TOKEN|HASSIO_TOKEN)$'
+# Only init commands and T3 Code load these variables, not Bashio or the Supervisor client.
+readonly app_env_dir=/run/t3code-env
+# Variables that the image or a dedicated option controls.
+readonly reserved_names='^(PATH|HOME|T3CODE_HOME|T3CODE_HOST|T3CODE_PORT|T3CODE_IMAGE_VERSION|T3CODE_LOG_LEVEL|T3CODE_TELEMETRY_ENABLED|SUPERVISOR_TOKEN|HASSIO_TOKEN)$'
+
+# Check the executable and the trimmed version marker that the launcher requires.
+runtime_is_complete() {
+  # Directory of the requested runtime.
+  local dir="${versions_dir}/$1"
+
+  [[ -f "${dir}/t3" && -x "${dir}/t3" && -f "${dir}/.install-complete" ]] &&
+    [[ $(<"${dir}/.install-complete") =~ ^[[:space:]]*([^[:space:]]+)[[:space:]]*$ && "${BASH_REMATCH[1]}" == "$1" ]]
+}
 
 # Make the bundled runtime visible to the launcher without a copy in /data.
 link_image_runtime() {
@@ -25,6 +34,8 @@ link_image_runtime() {
   local entry
   # Runtime path that the launcher uses for the image version.
   local image_link="${versions_dir}/${T3CODE_IMAGE_VERSION}"
+  # Directory for an incomplete client installation of this same release.
+  local saved_dir
 
   mkdir -p "${versions_dir}" "${HOME}/.local/bin"
 
@@ -35,78 +46,113 @@ link_image_runtime() {
     fi
   done
 
-  if [[ ! -f "${image_link}/.install-complete" ]]; then
-    rm -rf "${image_link}"
-    ln -s "${image_runtime_dir}" "${image_link}"
+  runtime_is_complete "${T3CODE_IMAGE_VERSION}" && return 0
+  if [[ -e "${image_link}" ]]; then
+    saved_dir=$(mktemp -d "${versions_dir}/.incomplete.XXXXXXXX")
+    mv "${image_link}" "${saved_dir}/"
+    bashio::log.warning "T3 Code ${T3CODE_IMAGE_VERSION} has an invalid executable or version marker. Saved it in ${saved_dir}. Using the bundled copy."
   fi
+  ln -s "${image_runtime_dir}" "${image_link}"
 }
 
-# Print a T3 Code version in a form that dpkg sorts before its release.
-# dpkg sorts "0.1.16~nightly.1" before "0.1.16".
+# Sort prereleases before the stable release and ignore build metadata.
 dpkg_version() {
-  echo "${1//-/\~}"
+  # Version without its optional build suffix.
+  local version=${1%%+*}
+  printf '%s\n' "${version//-/\~}"
 }
 
-# Let an app update move the server forward, and never move it back.
-# Without a state file, the launcher selects the newest installed runtime.
+# Move the selection forward only when the image replaces an older release.
 select_active_version() {
   # Version that the launcher recorded as active.
   local active_version
+  # Replacement state on the same filesystem for an atomic rename.
+  local next_state
 
+  # On first start the launcher selects the newest complete installation.
   [[ -f "${state_file}" ]] || return 0
-  active_version=$(jq -r '.activeVersion // empty' "${state_file}" 2>/dev/null || true)
+  if ! active_version=$(/usr/bin/jq -ers '
+    select(length == 1) | .[0].activeVersion | strings
+    | select(test("^[0-9]+[.][0-9]+[.][0-9]+([-+][0-9A-Za-z.+-]+)?$"))
+  ' "${state_file}"); then
+    bashio::log.error "Cannot read the active T3 Code version in ${state_file}. Startup stopped. Restore the app from a backup."
+    return 1
+  fi
 
-  if [[ -z "${active_version}" ]]; then
-    bashio::log.warning "T3 Code launcher state is unreadable. The launcher selects the newest installed version."
-  elif dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
-    # After an app update, the runtime of the earlier image is gone too.
-    bashio::log.info "App update: T3 Code ${active_version} -> ${T3CODE_IMAGE_VERSION}"
-  elif [[ ! -f "${versions_dir}/${active_version}/.install-complete" ]]; then
-    bashio::log.warning "T3 Code ${active_version} is not installed. The launcher selects the newest installed version."
-  else
+  # The launcher needs the update record to finish a trial or restore its database.
+  if /usr/bin/jq -e '.update.status == "pending"' "${state_file}" >/dev/null; then
     return 0
   fi
-  rm -f "${state_file}"
+
+  if dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
+    # The client already tried this release. Keep the rollback instead of retrying it as active.
+    if /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
+      .update.targetVersion == $version and (.update.status | IN("failed", "rolled-back"))
+    ' "${state_file}" >/dev/null; then
+      if runtime_is_complete "${active_version}"; then
+        bashio::log.warning "The update to T3 Code ${T3CODE_IMAGE_VERSION} failed. Keeping ${active_version}."
+        return 0
+      fi
+      bashio::log.error "The update to T3 Code ${T3CODE_IMAGE_VERSION} failed and ${active_version} is unavailable. Restore a backup with ${active_version} or install a newer app release."
+      return 1
+    fi
+
+    # Select the image explicitly. Removing state would select the newest installation.
+    next_state=$(mktemp "${state_file}.XXXXXXXX")
+    if ! /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
+      select((.protocol == 2 and length == 2) or (.protocol | IN(3, 4)))
+      | select(.update == null or (.update.status | IN("failed", "rolled-back", "committed")))
+      | .activeVersion = $version | del(.update)
+    ' "${state_file}" > "${next_state}" || ! mv -fT "${next_state}" "${state_file}"; then
+      rm -f "${next_state}"
+      bashio::log.error "Could not update ${state_file}. Startup stopped. Check the launcher version and available disk space."
+      return 1
+    fi
+    bashio::log.info "App update: T3 Code ${active_version} -> ${T3CODE_IMAGE_VERSION}"
+  elif [[ "${active_version}" != "${T3CODE_IMAGE_VERSION}" ]] && ! runtime_is_complete "${active_version}"; then
+    bashio::log.error "T3 Code ${active_version} is missing or incomplete. Startup stopped to avoid a downgrade. Restore a backup with this version or install an app image with T3 Code ${active_version} or later."
+    return 1
+  fi
 }
 
-# Set a variable for the init commands and for every later service.
-# The variable is not set in this script: a name from the user, such as UID or
-# the name of a variable of this script, must not change how this script runs.
-set_container_env() {
-  # Variable name.
-  local name=$1
-  # Variable value.
-  local value=$2
-
-  printf '%s' "${value}" > "${container_env_dir}/${name}"
+# Set a variable without changing the setup shell or other s6 services.
+set_app_env() {
+  # s6-envdir -f removes one final newline. A zero-byte file unsets the variable.
+  printf '%s\n' "$2" > "${app_env_dir}/$1"
 }
 
 # Turn the app options into the environment of the T3 Code server.
 apply_options() {
-  # Number of env_vars entries.
-  local count
-  # Index of the current env_vars entry.
+  # Names and values in the order that the user supplied them.
+  local -a entries
+  # Index of the next name in the array.
   local index
   # Name of the current env_vars entry.
   local name
   # Value of the log_level option, in lower case.
   local log_level
 
+  # Rebuild the temporary environment if s6 starts again in the same container.
+  mkdir -p -m 700 "${app_env_dir}"
+  rm -f "${app_env_dir}"/*
   # T3 Code accepts level names with a capital first letter only, such as "Info".
-  log_level=$(jq -r '.log_level' "${options_file}")
-  set_container_env T3CODE_LOG_LEVEL "${log_level^}"
-  if [[ "$(jq -r '.telemetry' "${options_file}")" == "false" ]]; then
-    set_container_env T3CODE_TELEMETRY_ENABLED false
+  log_level=$(/usr/bin/jq -r '.log_level' "${options_file}")
+  set_app_env T3CODE_LOG_LEVEL "${log_level^}"
+  if [[ "$(/usr/bin/jq -r '.telemetry' "${options_file}")" == "false" ]]; then
+    set_app_env T3CODE_TELEMETRY_ENABLED false
   fi
 
-  count=$(jq '.env_vars | length' "${options_file}")
-  for ((index = 0; index < count; index++)); do
-    name=$(jq -r ".env_vars[${index}].name" "${options_file}")
+  # Use the image jq 1.7 for NUL separators, even if an agent installed an older jq.
+  # The separators preserve empty values and all line breaks in a single pass.
+  mapfile -d '' -t entries < <(/usr/bin/jq --raw-output0 '.env_vars[] | .name, .value' "${options_file}")
+  wait "$!"
+  for ((index = 0; index < ${#entries[@]}; index += 2)); do
+    name=${entries[index]}
     if [[ "${name}" =~ ${reserved_names} ]]; then
-      bashio::log.warning "env_vars: ${name} is set by the app and was not changed."
+      bashio::log.warning "Environment variables: the app controls ${name}. Ignoring this entry."
       continue
     fi
-    set_container_env "${name}" "$(jq -r ".env_vars[${index}].value" "${options_file}")"
+    set_app_env "${name}" "${entries[index + 1]}"
   done
 }
 
@@ -116,7 +162,8 @@ install_packages() {
   # Package names from the packages option.
   local -a packages
 
-  mapfile -t packages < <(jq -r '.packages[]' "${options_file}")
+  mapfile -d '' -t packages < <(/usr/bin/jq --raw-output0 '.packages[]' "${options_file}")
+  wait "$!"
   [[ ${#packages[@]} -gt 0 ]] || return 0
 
   bashio::log.info "Installing packages: ${packages[*]}"
@@ -128,25 +175,17 @@ install_packages() {
 
 # Run the commands of the init_commands option, in order.
 run_init_commands() {
-  # Number of init_commands entries.
-  local count
+  # Commands, including any embedded newlines.
+  local -a commands
   # Index of the current command.
   local index
-  # Text of the current command.
-  local command
-  # Exit code of the current command.
-  local exit_code
 
-  count=$(jq '.init_commands | length' "${options_file}")
-  for ((index = 0; index < count; index++)); do
-    command=$(jq -r ".init_commands[${index}]" "${options_file}")
-    bashio::log.info "Running init command $((index + 1)) of ${count}: ${command}"
-    exit_code=0
-    # with-contenv gives the command the variables of the env_vars option.
-    (cd "${HOME}" && /command/with-contenv bash -c "${command}") || exit_code=$?
-    if [[ ${exit_code} -ne 0 ]]; then
-      bashio::log.error "Init command $((index + 1)) failed with exit code ${exit_code}: ${command}. T3 Code starts without it."
-    fi
+  mapfile -d '' -t commands < <(/usr/bin/jq --raw-output0 '.init_commands[]' "${options_file}")
+  wait "$!"
+  for index in "${!commands[@]}"; do
+    bashio::log.info "Running init command $((index + 1)) of ${#commands[@]}"
+    (cd "${HOME}" && /command/s6-envdir -Lf "${app_env_dir}" bash -c "${commands[index]}") ||
+      bashio::log.error "Init command $((index + 1)) exited with code $?. Startup continues. Check the command output and the Init commands option."
   done
 }
 

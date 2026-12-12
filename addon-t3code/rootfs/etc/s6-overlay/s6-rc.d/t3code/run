@@ -9,4 +9,5 @@ bashio::log.info "Starting T3 Code (image version ${T3CODE_IMAGE_VERSION})"
 
 # Agents start in the Home Assistant configuration directory.
 cd /homeassistant || exit 1
-exec t3 __service-launcher
+# Do not let a user-installed t3 in the persistent home replace the launcher.
+exec /usr/local/bin/t3 __service-launcher

@@ -1,28 +1,28 @@
 configuration:
   log_pairing_link:
     name: Log pairing link
-    description: Writes a pairing link to the app log at each start. The link expires after 15 minutes.
+    description: Each start creates a link or token valid for 15 minutes. Anyone who pairs gets full access to Home Assistant.
   public_url:
     name: Public URL
-    description: Address in the pairing link. Empty uses the Home Assistant host address and the mapped port.
+    description: Use the T3 Code address without a path, such as https://t3.example.com. Leave blank to use the Home Assistant host address and mapped port.
   log_level:
-    name: Log level
+    name: Server log level
   telemetry:
-    name: Usage data
-    description: Sends product usage events to T3 Tools. Prompts, responses, and file contents are not sent.
+    name: Send usage data
+    description: Sends usage events to T3 Tools and relay connection diagnostics to Axiom. These reports exclude prompts, responses, and file contents.
   env_vars:
     name: Environment variables
-    description: Set for the T3 Code server, its agents, and init commands. Values are stored in the app options as plain text.
+    description: T3 Code, agents, and init commands can read these values. Home Assistant stores them as plain text.
     fields:
       name:
         name: Name
       value:
         name: Value
   packages:
-    name: Packages
-    description: Debian packages installed at each start. A failed installation does not stop the server.
+    name: Debian packages
+    description: Installation runs at each start and can delay startup. The server starts even if installation fails.
   init_commands:
     name: Init commands
-    description: Shell commands run as root at each start, before the server starts. A failed command does not stop the server. A command that does not exit blocks the start.
+    description: Commands run as root after package installation. Startup continues after a command fails but waits for each command to exit.
 network:
   3773/tcp: T3 Code server

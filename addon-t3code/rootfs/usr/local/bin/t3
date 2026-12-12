@@ -11,10 +11,16 @@ set -euo pipefail
 runtime_dir="/opt/t3code/${T3CODE_IMAGE_VERSION}"
 
 # Version that the launcher recorded as active, empty when there is no state.
-active_version=$(jq -r '.activeVersion // empty' "${T3CODE_HOME}/runtime/service-state.json" 2>/dev/null || true)
+active_version=$(/usr/bin/jq -r '.activeVersion // empty' "${T3CODE_HOME}/runtime/service-state.json" 2>/dev/null || true)
 
-if [[ -n "${active_version}" && -x "${T3CODE_HOME}/runtime/versions/${active_version}/t3" ]]; then
-  runtime_dir="${T3CODE_HOME}/runtime/versions/${active_version}"
+# A pending update may need the bundled launcher to recover a missing runtime.
+active_dir="${T3CODE_HOME}/runtime/versions/${active_version}"
+if [[ -n "${active_version}" && -f "${active_dir}/t3" && -x "${active_dir}/t3" &&
+      -f "${active_dir}/.install-complete" &&
+      $(<"${active_dir}/.install-complete") =~ ^[[:space:]]*([^[:space:]]+)[[:space:]]*$ &&
+      "${BASH_REMATCH[1]}" == "${active_version}" ]]; then
+  runtime_dir="${active_dir}"
 fi
 
-exec "${runtime_dir}/t3" "$@"
+# Load the app options for T3 Code only. The directory is absent outside s6.
+exec /command/s6-envdir -ILf /run/t3code-env "${runtime_dir}/t3" "$@"
