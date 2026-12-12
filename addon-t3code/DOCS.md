@@ -49,7 +49,7 @@ Anyone who pairs with the server gets the same access. Treat a pairing link as a
 
 Notes:
 
-- The app sets `PATH`, `HOME`, `T3CODE_HOME`, `T3CODE_HOST`, `T3CODE_PORT`, and `SUPERVISOR_TOKEN`. An **Environment variables** entry with one of these names is ignored, and the log shows a warning.
+- The app sets `PATH`, `HOME`, `T3CODE_HOME`, `T3CODE_HOST`, `T3CODE_PORT`, `T3CODE_IMAGE_VERSION`, `SUPERVISOR_TOKEN`, and `HASSIO_TOKEN`. An **Environment variables** entry with one of these names is ignored, and the log shows a warning.
 - If provider checks time out on a slow machine, add an environment variable such as `T3CODE_CODEX_PROBE_TIMEOUT_MS` with the value `60000`.
 - A failed package installation or init command writes an error to the log. The server still starts.
 - An init command that does not exit blocks the start of the server.

@@ -58,17 +58,20 @@ select_active_version() {
 
   if [[ -z "${active_version}" ]]; then
     bashio::log.warning "T3 Code launcher state is unreadable. The launcher selects the newest installed version."
+  elif dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
+    # After an app update, the runtime of the earlier image is gone too.
+    bashio::log.info "App update: T3 Code ${active_version} -> ${T3CODE_IMAGE_VERSION}"
   elif [[ ! -f "${versions_dir}/${active_version}/.install-complete" ]]; then
     bashio::log.warning "T3 Code ${active_version} is not installed. The launcher selects the newest installed version."
-  elif dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
-    bashio::log.info "App update: T3 Code ${active_version} -> ${T3CODE_IMAGE_VERSION}"
   else
     return 0
   fi
   rm -f "${state_file}"
 }
 
-# Set a variable for this script and for every later service.
+# Set a variable for the init commands and for every later service.
+# The variable is not set in this script: a name from the user, such as UID or
+# the name of a variable of this script, must not change how this script runs.
 set_container_env() {
   # Variable name.
   local name=$1
@@ -76,7 +79,6 @@ set_container_env() {
   local value=$2
 
   printf '%s' "${value}" > "${container_env_dir}/${name}"
-  export "${name}=${value}"
 }
 
 # Turn the app options into the environment of the T3 Code server.
@@ -140,7 +142,8 @@ run_init_commands() {
     command=$(jq -r ".init_commands[${index}]" "${options_file}")
     bashio::log.info "Running init command $((index + 1)) of ${count}: ${command}"
     exit_code=0
-    (cd "${HOME}" && bash -c "${command}") || exit_code=$?
+    # with-contenv gives the command the variables of the env_vars option.
+    (cd "${HOME}" && /command/with-contenv bash -c "${command}") || exit_code=$?
     if [[ ${exit_code} -ne 0 ]]; then
       bashio::log.error "Init command $((index + 1)) failed with exit code ${exit_code}: ${command}. T3 Code starts without it."
     fi

@@ -45,7 +45,6 @@ RUN apt-get update \
         git \
         git-lfs \
         less \
-        libatomic1 \
         libstdc++6 \
         openssh-client \
         patch \
@@ -56,7 +55,6 @@ RUN apt-get update \
         ripgrep \
         unzip \
         wget \
-        xz-utils \
         zip \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*

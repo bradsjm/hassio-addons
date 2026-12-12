@@ -75,19 +75,13 @@ main() {
   mkdir -p "${runtime_dir}"
   tar -xzf "${work_dir}/${archive}" -C "${runtime_dir}" --strip-components=1
 
-  # Version that the installed executable reports.
+  # Version that the installed executable reports. The executable does not
+  # start when a shared library is missing, so this also checks the libraries.
   local reported_version
   reported_version=$("${runtime_dir}/t3" --version) \
     || fail "The T3 Code executable does not run on this image"
   [[ "${reported_version}" == *"v${version}" ]] \
     || fail "Expected T3 Code ${version}, the executable reports: ${reported_version}"
-
-  # Shared libraries that the executable needs.
-  local ldd_output
-  ldd_output=$(ldd "${runtime_dir}/t3")
-  if grep -F "not found" <<< "${ldd_output}"; then
-    fail "The T3 Code executable has missing shared libraries"
-  fi
 
   # The T3 Code launcher accepts a runtime directory only with this marker.
   echo "${version}" > "${runtime_dir}/.install-complete"
