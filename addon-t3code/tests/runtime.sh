@@ -115,6 +115,7 @@ cd /data
 state=t3/runtime/service-state.json
 test -e candidate-ran
 python3 -c 'import sqlite3; assert sqlite3.connect("t3/userdata/statev2.sqlite").execute("SELECT value FROM recovery_probe").fetchall() == [(413,)]'
+[[ -d t3/runtime/rejected/0.1.16 ]]
 cp "$state" rollback
 echo '#!/bin/bash' > /usr/bin/curl
 echo 'cat /data/feed' >> /usr/bin/curl
@@ -157,11 +158,20 @@ if bashio /etc/s6-overlay/s6-rc.d/init-t3code/run; then exit 1; fi
 [[ $(<"$state") == '{' ]]
 jq '.update={status:"rolled-back"}' good > "$state"
 cp "$state" invalid
+jq '.tag_name="v0.1.19" | .assets[1].name |= sub("0.1.16";"0.1.19")' feed > newer-feed
+printf '#!/bin/bash\ntouch /data/request\ncat /data/newer-feed\n' > /usr/bin/curl
 t3-startup-update
 cmp invalid "$state"
+[[ ! -e request && ! -e t3/runtime/versions/0.1.19 ]]
 rm "$state"
+mkdir t3/runtime/versions/0.1.18
+ln -s ../0.1.16/t3 t3/runtime/versions/0.1.18/t3
+echo 0.1.18 > t3/runtime/versions/0.1.18/.install-complete
+if bashio /etc/s6-overlay/s6-rc.d/init-t3code/run; then exit 1; fi
 t3-startup-update
-[[ ! -e $state ]]
+[[ ! -e request && ! -e $state && ! -e t3/runtime/versions/0.1.19 ]]
+rm -r t3/runtime/versions/0.1.18
+printf '#!/bin/bash\ncat /data/feed\n' > /usr/bin/curl
 cp good "$state"
 jq '.release_channel="nightly"' options.json > next; mv next options.json
 jq '[. as $release | (10,9,"012") as $n | ("0.1.17-nightly.20261212."+($n|tostring)) as $v | $release | .prerelease=true | .tag_name=("v"+$v) | .assets[1].name |= sub("0.1.16";$v)]' feed > next; mv next feed
@@ -171,7 +181,10 @@ ln -s ../0.1.16/t3 "t3/runtime/versions/$candidate/t3"
 echo "$candidate" > "t3/runtime/versions/$candidate/.install-complete"
 t3-startup-update
 jq -e --arg v "$candidate" '.update.targetVersion==$v' "$state"
+# A client can replace a failed trial record before the next container start.
 cp good "$state"
+t3-startup-update
+cmp good "$state"
 rm -r "t3/runtime/versions/$candidate"
 jq '.memory_stop_mib=512 | .cpu_cores=0 | .release_channel="stable"' options.json > next; mv next options.json
 # Supply controlled counters for either cgroup layout. Leave other reads intact.
@@ -211,12 +224,12 @@ docker exec "$app" bash -ec '
   for p in "$pid" "$(pgrep -P "$pid" -o)"; do
     [[ $(grep ^Cpus_allowed_list /proc/$p/status) == "$(grep ^Cpus_allowed_list /proc/1/status)" ]]
   done
-  [[ $(ps -o ppid= -p "$(cat /data/agent-pid)" | tr -d " ") == $(pgrep -x t3-reaper) ]]
+  [[ $(ps -o ppid= -p "$(cat /data/agent-pid)" | tr -d " ") == $(/command/s6-svstat -o pid /run/service/t3code) ]]
   touch /data/high
   /command/s6-svwait -D -t 45000 /run/service/t3code /run/service/t3code-pairing
   test ! -e /proc/$(cat /data/agent-pid)
 '
-docker run --rm --network "$network" --entrypoint curl "$image" -qfs --retry 8 --retry-delay 1 http://t3:3799/health
+docker run --rm --network "$network" --entrypoint curl "$image" -qfs --max-time 5 --retry-max-time 20 --retry 8 --retry-delay 1 http://t3:3799/health
 for check in 1 2; do
   [[ $(probe) == 200 ]]
   docker exec "$app" python3 -c 'import socket, errno; assert socket.socket().connect_ex(("127.0.0.1",3773)) == errno.ECONNREFUSED'

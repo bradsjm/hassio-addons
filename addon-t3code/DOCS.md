@@ -81,6 +81,7 @@ The memory check measures container usage minus inactive file cache. It is not a
 - If your client is newer than the server, select **Update server** under **Settings > Environments**. The server downloads the new release to its data folder and restarts.
 - An app update selects a newer bundled release unless T3 Code already tried that release and the update failed. In that case, the app keeps the previous release. If it is missing, restore a backup with that release or install a newer app release.
 - If a client update is in progress, the launcher finishes that update or restores the previous database first. After a restore, the app can stop if the old image supplied the previous release. Start the app again to select the newer bundled release. The app will not retry a release that failed.
+- If the database exists but the launcher state is missing, restore a complete backup. Startup stops because the app cannot identify the previous release.
 - If a newer active release is missing or incomplete, startup stops to avoid a downgrade. Restore a backup with that release or install an app image with the same or a newer release.
 
 ## Data and backups

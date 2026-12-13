@@ -37,7 +37,8 @@ function stopWorkload() {
   execFile('/command/s6-svc', ['-wD', '-d', '/run/service/t3code-pairing', '/run/service/t3code'], error => {
     // Let s6 retry with the latch intact if the control command fails.
     if (error) throw error;
-    stopped = true;
+    stopped = fs.existsSync('/run/t3code-drained');
+    if (!stopped) console.error('T3 Code stopped without confirming agent cleanup.');
   });
 }
 
@@ -67,7 +68,7 @@ require('node:http').createServer(async (req, res) => {
   if (req.url !== '/health' || req.method !== 'GET') return res.writeHead(404).end();
   // Fail closed on probe timeout or connection errors.
   let healthy = stopped;
-  if (!healthy) {
+  if (!healthy && !fs.existsSync(latch)) {
     try {
       healthy = (await fetch('http://127.0.0.1:3773/', { method: 'HEAD', signal: AbortSignal.timeout(2000) })).ok;
     } catch { healthy = false; }

@@ -183,7 +183,12 @@ if (( memory_stop_mib > 0 && memory_stop_mib < 512 )); then
   exit 1
 fi
 
-rm -f /run/t3code-memory-stop
+rm -f /run/t3code-memory-stop /run/t3code-drained
+# Without a known active version the launcher would skip the database trial.
+if [[ ! -f $state_file ]] && compgen -G "$T3CODE_HOME/userdata/statev2.sqlite*" >/dev/null; then
+  bashio::log.error 'The database has no launcher state. Restore the app from a complete backup.'
+  exit 1
+fi
 link_image_runtime
 select_active_version
 # Keep download failures separate from fatal local state errors.

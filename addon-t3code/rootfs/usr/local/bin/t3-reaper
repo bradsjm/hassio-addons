@@ -46,17 +46,23 @@ while True:
         break
 
 # Reparenting exposes the next generation after each parent exits.
-children = Path('/proc/thread-self/children')
+# Read PPid instead of the optional CONFIG_PROC_CHILDREN interface.
 while True:
-    for child in children.read_text().split():
+    for entry in Path('/proc').glob('[0-9]*/status'):
         try:
-            os.kill(int(child), signal.SIGKILL)
-        except ProcessLookupError:
+            # Unreaped children keep their PIDs until the wait below.
+            if f'PPid:\t{os.getpid()}' in entry.read_text(errors='replace').splitlines():
+                os.kill(int(entry.parent.name), signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError):
             pass
     try:
         os.wait()
     except ChildProcessError:
         break
+
+# A service exit alone does not prove that the process tree drained.
+if Path('/run/t3code-memory-stop').exists():
+    Path('/run/t3code-drained').touch()
 
 # Propagate launcher failure to the s6 finish script.
 code = os.waitstatus_to_exitcode(status)
