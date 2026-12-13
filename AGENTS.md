@@ -50,8 +50,6 @@ Examples:
 
 - Smoke-test a built T3 Code image (starts a container, applies options, checks the server, the tools, and the pairing link):
   `./addon-t3code/tests/smoke.sh local/addon-t3code:0.1.15`
-- Test T3 Code startup updates, rollback and resource controls on a disposable Docker volume (downloads the pinned 0.1.16 release):
-  `./addon-t3code/tests/runtime.sh local/addon-t3code:0.1.15`
 
 ### Version Update Helper
 

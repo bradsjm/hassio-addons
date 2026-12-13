@@ -1,13 +1,4 @@
 configuration:
-  release_channel:
-    name: Release channel
-    description: Each start checks for updates. Nightly builds may be unstable. Switching to stable never installs an older version.
-  cpu_cores:
-    name: Logical CPUs
-    description: Limits T3 Code and its agents to the first available CPUs. Use 0 for all available CPUs.
-  memory_stop_mib:
-    name: Memory stop threshold (MiB)
-    description: Use 0 to disable or at least 512. After three high readings, T3 Code stops until you restart the app.
   log_pairing_link:
     name: Log pairing link
     description: Each start creates a link or token valid for 15 minutes. Anyone who pairs gets full access to Home Assistant.

@@ -32,7 +32,7 @@ download() {
   # Path that receives the file.
   local output_path=$2
 
-  curl -q --fail --location --silent --show-error \
+  curl --fail --location --silent --show-error \
     --retry 3 --retry-all-errors --retry-delay 2 --connect-timeout 20 \
     --output "${output_path}" "${download_url}" \
     || fail "Download failed: ${download_url}"

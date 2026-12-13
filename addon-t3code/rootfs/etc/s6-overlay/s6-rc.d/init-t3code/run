@@ -19,8 +19,14 @@ readonly app_env_dir=/run/t3code-env
 # Variables that the image or a dedicated option controls.
 readonly reserved_names='^(PATH|HOME|T3CODE_HOME|T3CODE_HOST|T3CODE_PORT|T3CODE_IMAGE_VERSION|T3CODE_LOG_LEVEL|T3CODE_TELEMETRY_ENABLED|SUPERVISOR_TOKEN|HASSIO_TOKEN)$'
 
-# Share version checks with the bounded download process.
-source /usr/local/bin/t3-startup-update
+# Check the executable and the trimmed version marker that the launcher requires.
+runtime_is_complete() {
+  # Directory of the requested runtime.
+  local dir="${versions_dir}/$1"
+
+  [[ -f "${dir}/t3" && -x "${dir}/t3" && -f "${dir}/.install-complete" ]] &&
+    [[ $(<"${dir}/.install-complete") =~ ^[[:space:]]*([^[:space:]]+)[[:space:]]*$ && "${BASH_REMATCH[1]}" == "$1" ]]
+}
 
 # Make the bundled runtime visible to the launcher without a copy in /data.
 link_image_runtime() {
@@ -49,6 +55,13 @@ link_image_runtime() {
   ln -s "${image_runtime_dir}" "${image_link}"
 }
 
+# Sort prereleases before the stable release and ignore build metadata.
+dpkg_version() {
+  # Version without its optional build suffix.
+  local version=${1%%+*}
+  printf '%s\n' "${version//-/\~}"
+}
+
 # Move the selection forward only when the image replaces an older release.
 select_active_version() {
   # Version that the launcher recorded as active.
@@ -72,18 +85,8 @@ select_active_version() {
   fi
 
   if dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
-    # Preserve client rollbacks and let the launcher finish backup cleanup first.
-    if /usr/bin/jq -e 'has("update")' "$state_file" >/dev/null; then
-      prepare_terminal_update "$state_file" "$active_version" || {
-        # The bundled launcher discards a terminal backup before opening the
-        # selected runtime. If that runtime is gone, retry selection next boot.
-        [[ $? == 42 ]] || runtime_is_complete "$active_version" || return 1
-        return 0
-      }
-    fi
     # The client already tried this release. Keep the rollback instead of retrying it as active.
-    if [[ -d $T3CODE_HOME/runtime/rejected/$T3CODE_IMAGE_VERSION ]] ||
-      /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
+    if /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
       .update.targetVersion == $version and (.update.status | IN("failed", "rolled-back"))
     ' "${state_file}" >/dev/null; then
       if runtime_is_complete "${active_version}"; then
@@ -186,38 +189,8 @@ run_init_commands() {
   done
 }
 
-# Reject ambiguous thresholds before modifying the runtime.
-memory_stop_mib=$(/usr/bin/jq -r '.memory_stop_mib // 0' "$options_file")
-if (( memory_stop_mib > 0 && memory_stop_mib < 512 )); then
-  bashio::log.error 'Set the memory stop threshold to 0 or at least 512 MiB.'
-  exit 1
-fi
-
-rm -f /run/t3code-memory-stop /run/t3code-drained
-# Without a known active version the launcher would skip the database trial.
-if [[ ! -f $state_file ]] && compgen -G "$T3CODE_HOME/userdata/statev2.sqlite*" >/dev/null; then
-  bashio::log.error 'The database has no launcher state. Restore the app from a complete backup.'
-  exit 1
-fi
-# A pending file inside an attempt means its state rename never happened.
-for unpublished in "$T3CODE_HOME"/runtime/rejected/*/pending; do
-  [[ -f $unpublished ]] || continue
-  # Move the entire directory out of selection before removing its file.
-  stale=$(mktemp -d "$T3CODE_HOME/runtime/.attempt.XXXXXXXX") || exit 1
-  mv -T "${unpublished%/pending}" "$stale" || exit 1
-done
-# Remove private staging files left before attempt publication.
-for stale in "$T3CODE_HOME"/runtime/.attempt.????????; do
-  [[ -d $stale && ! -L $stale ]] || continue
-  rm -f "$stale/pending"
-  rmdir "$stale"
-done
 link_image_runtime
 select_active_version
-# Keep download failures separate from fatal local state errors.
-if ! /usr/bin/timeout -k 5 180 /usr/local/bin/t3-startup-update; then
-  bashio::log.warning 'T3 Code update unavailable. Starting the local runtime.'
-fi
 apply_options
 install_packages
 run_init_commands

@@ -41,9 +41,6 @@ Anyone who pairs with the server gets the same access. Treat a pairing link as a
 
 | Option | Default | Description |
 |---|---|---|
-| **Release channel** | stable | Check for a newer stable or nightly release at startup. Nightly builds can be unstable. |
-| **Logical CPUs** | 0 | Restrict T3 Code and agents to the first N available logical CPUs. Zero allows all. This does not reserve CPUs. |
-| **Memory stop threshold (MiB)** | 0 | Zero disables the check. Set at least 512 to stop T3 Code after three consecutive readings at or above the threshold, five seconds apart. Restart the app manually to resume. |
 | **Log pairing link** | on | Requests one link at each start. If the address is unknown, the log shows a token instead. Both expire after 15 minutes. |
 | **Public URL** | empty | The HTTP or HTTPS address for pairing, for example `https://t3.example.com`. Do not include a path. Leave blank to use the host IPv4 address and mapped port. |
 | **Server log level** | `info` | The minimum level for server logs: `trace`, `debug`, `info`, `warn`, or `error`. This does not hide pairing links. |
@@ -71,24 +68,18 @@ The agent CLIs (Claude Code, Codex, and others) are not in the image. T3 Code in
 
 ## Updates
 
-The app version identifies the bundled release. The active release can be newer. Restart the app to apply option changes.
-
-Each start checks GitHub and verifies the download checksum. If the network is unavailable, the app uses the local runtime, or the bundled release on first start. When you switch from nightly to stable, the app waits for a newer stable version instead of downgrading.
-
-The memory check measures container usage minus inactive file cache. It is not a hard limit. The watchdog leaves an intentional stop in place. If the container cannot report usage, the app logs a warning and continues without memory protection.
- A T3 Code client and its servers must use compatible versions.
+The app version is the T3 Code release in the image. A T3 Code client and its servers must use compatible versions.
 
 - If your client is newer than the server, select **Update server** under **Settings > Environments**. The server downloads the new release to its data folder and restarts.
 - An app update selects a newer bundled release unless T3 Code already tried that release and the update failed. In that case, the app keeps the previous release. If it is missing, restore a backup with that release or install a newer app release.
 - If a client update is in progress, the launcher finishes that update or restores the previous database first. After a restore, the app can stop if the old image supplied the previous release. Start the app again to select the newer bundled release. The app will not retry a release that failed.
-- If the database exists but the launcher state is missing, restore a complete backup. Startup stops because the app cannot identify the previous release.
 - If a newer active release is missing or incomplete, startup stops to avoid a downgrade. Restore a backup with that release or install an app image with the same or a newer release.
 
 ## Data and backups
 
 The app backs up these data folders except for the `t3/caches`, `home/.cache`, and `home/.npm` caches:
 
-- `/data/t3`: T3 Code database, settings, secrets, worktrees, and downloaded releases.
+- `/data/t3`: T3 Code database, settings, secrets, worktrees, and releases that a client installed.
 - `/data/home`: the home directory. It holds agent logins, git and SSH configuration, and tools that agents install with `npm install -g`, `uv tool install`, or their own installers.
 
 Home Assistant stops the app during a backup, so the database copy is consistent. T3 Code continues active threads after the restart.
