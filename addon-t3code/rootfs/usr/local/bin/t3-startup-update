@@ -49,17 +49,17 @@ prepare_terminal_update() (
     from=$(jq -er .update.fromVersion "$state")
     previous=$(jq -er .update.targetVersion "$state")
     dpkg --compare-versions "$(dpkg_version "$previous")" gt "$(dpkg_version "$from")" || exit 1
+    if [[ $previous != "$current" ]]; then
+      mkdir -p "$rejected/$previous"
+    elif [[ -d $rejected/$previous ]]; then
+      rmdir "$rejected/$previous"
+    fi
     # The launcher needs the recorded ID to finish deleting its backup.
     local id
     id=$(jq -er .update.id "$state") || exit 1
     if [[ -d $T3CODE_HOME/runtime/db-backup/$id ]]; then
       echo 'Waiting for T3 Code to finish database backup cleanup.' >&2
       exit 42
-    fi
-    if [[ $previous != "$current" ]]; then
-      mkdir -p "$rejected/$previous"
-    elif [[ -d $rejected/$previous ]]; then
-      rmdir "$rejected/$previous"
     fi
   fi
 )
@@ -152,6 +152,12 @@ fi
 # Protocol 4 backs up the resolved SQLite file and its sidecars before trial.
 db=$T3CODE_HOME/userdata/statev2.sqlite
 [[ -f $db && $(realpath -e "$db") == "$db" ]] || exit 1
+# Reject candidates that cannot read the current migrations or speak protocol 4.
+if ! timeout -k 2 30 "$versions_dir/$target/t3" __service-preflight --database-path "$db" --launcher-protocol 4 |
+  jq -es --arg target "$target" 'length == 1 and (.[0] | .status == "ready" and .launcherProtocol == 4 and .version == $target)' >/dev/null; then
+  echo "T3 Code $target did not confirm database and launcher compatibility. Keeping $current." >&2
+  exit 0
+fi
 # Reserve the full-copy allowance plus two 128 MiB WAL files.
 size=0
 for file in "$db"{,-wal,-shm,-journal}; do

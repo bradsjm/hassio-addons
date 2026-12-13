@@ -179,6 +179,16 @@ candidate=0.1.17-nightly.20261212.10
 mkdir "t3/runtime/versions/$candidate"
 ln -s ../0.1.16/t3 "t3/runtime/versions/$candidate/t3"
 echo "$candidate" > "t3/runtime/versions/$candidate/.install-complete"
+# The older binary cannot attest to the nightly version.
+t3-startup-update
+cmp good "$state"
+rm "t3/runtime/versions/$candidate/t3"
+cat > "t3/runtime/versions/$candidate/t3" <<'PREFLIGHT'
+#!/bin/bash
+[[ $1 == __service-preflight && $2 == --database-path && $3 == /data/t3/userdata/statev2.sqlite && $4 == --launcher-protocol && $5 == 4 ]] || exit 1
+jq -n --arg version "$(basename "$(dirname "$0")")" '{version:$version,status:"ready",launcherProtocol:4}'
+PREFLIGHT
+chmod +x "t3/runtime/versions/$candidate/t3"
 t3-startup-update
 jq -e --arg v "$candidate" '.update.targetVersion==$v' "$state"
 # A client can replace a failed trial record before the next container start.
