@@ -17,6 +17,52 @@ dpkg_version() {
   printf '%s\n' "${version//-/\~}"
 }
 
+# Preserve terminal outcomes before either image or channel selection replaces state.
+prepare_terminal_update() (
+  set -euo pipefail
+  export PATH=/usr/bin:/bin
+  # Launcher state and active version validated by the caller.
+  local state=$1 current=$2
+  # Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
+  readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
+  readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
+  # Remember failed trials even when another channel replaces the launcher record.
+  readonly rejected="$T3CODE_HOME/runtime/rejected"
+  # Only replace complete protocol-4 outcomes that agree with the active runtime.
+  jq -e --arg pattern "^($stable|$nightly)\\z" '
+    def version: type == "string" and test($pattern);
+    def nonempty: type == "string" and test("[^[:space:]]");
+    .protocol == 4 and (.activeVersion | version) and
+    (has("update") == false or
+      (.activeVersion as $active | .update |
+       (.id | nonempty) and (.fromVersion | version) and (.targetVersion | version) and
+       (has("reason") == false or (.reason | nonempty)) and
+       ((.status == "committed" and .targetVersion == $active) or
+        ((.status | IN("failed", "rolled-back")) and .fromVersion == $active))))
+  ' "$state" >/dev/null || {
+    echo 'Unrecognized launcher state. Skipping startup update.' >&2
+    exit 1
+  }
+  if jq -e 'has("update")' "$state" >/dev/null; then
+    # Reject outcomes that the launcher would refuse to decode.
+    from=$(jq -er .update.fromVersion "$state")
+    previous=$(jq -er .update.targetVersion "$state")
+    dpkg --compare-versions "$(dpkg_version "$previous")" gt "$(dpkg_version "$from")" || exit 1
+    # The launcher needs the recorded ID to finish deleting its backup.
+    local id
+    id=$(jq -er .update.id "$state") || exit 1
+    if [[ -d $T3CODE_HOME/runtime/db-backup/$id ]]; then
+      echo 'Waiting for T3 Code to finish database backup cleanup.' >&2
+      exit 1
+    fi
+    if [[ $previous != "$current" ]]; then
+      mkdir -p "$rejected/$previous"
+    elif [[ -d $rejected/$previous ]]; then
+      rmdir "$rejected/$previous"
+    fi
+  fi
+)
+
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 set -euo pipefail
 # Ignore agent-installed programs and user curl settings.
@@ -33,39 +79,14 @@ done
 # Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
 readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
 readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
-# Remember failed trials even when another channel replaces the launcher record.
+# Store rejected releases across channel switches.
 readonly rejected="$T3CODE_HOME/runtime/rejected"
 # Compare against the selected runtime, not just the image tag.
 current=$T3CODE_IMAGE_VERSION
 if [[ -f $state ]]; then
   current=$(jq -er .activeVersion "$state")
   if jq -e '.update.status == "pending"' "$state" >/dev/null; then exit 0; fi
-  # Only replace complete protocol-4 outcomes that agree with the active runtime.
-  jq -e --arg pattern "^($stable|$nightly)\\z" '
-    def version: type == "string" and test($pattern);
-    def nonempty: type == "string" and test("[^[:space:]]");
-    .protocol == 4 and (.activeVersion | version) and
-    (has("update") == false or
-      (.activeVersion as $active | .update |
-       (.id | nonempty) and (.fromVersion | version) and (.targetVersion | version) and
-       (has("reason") == false or (.reason | nonempty)) and
-       ((.status == "committed" and .targetVersion == $active) or
-        ((.status | IN("failed", "rolled-back")) and .fromVersion == $active))))
-  ' "$state" >/dev/null || {
-    echo 'Unrecognized launcher state. Skipping startup update.' >&2
-    exit 0
-  }
-  if jq -e 'has("update")' "$state" >/dev/null; then
-    # Reject outcomes that the launcher would refuse to decode.
-    from=$(jq -er .update.fromVersion "$state")
-    previous=$(jq -er .update.targetVersion "$state")
-    dpkg --compare-versions "$(dpkg_version "$previous")" gt "$(dpkg_version "$from")" || exit 1
-    if [[ $previous != "$current" ]]; then
-      mkdir -p "$rejected/$previous"
-    elif [[ -d $rejected/$previous ]]; then
-      rmdir "$rejected/$previous"
-    fi
-  fi
+  prepare_terminal_update "$state" "$current" || exit 0
 else
   # A partial restore is not an empty home. Do not publish a new runtime.
   if compgen -G "$T3CODE_HOME/userdata/statev2.sqlite*" >/dev/null; then
