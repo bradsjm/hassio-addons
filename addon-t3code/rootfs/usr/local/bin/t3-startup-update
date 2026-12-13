@@ -23,7 +23,7 @@ readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
 # Remember failed trials even when another channel replaces the launcher record.
 readonly rejected="$T3CODE_HOME/runtime/rejected"
 
-# Preserve terminal outcomes before either image or channel selection replaces state.
+# Record validated trials before image selection, channel selection or recovery.
 prepare_terminal_update() (
   set -euo pipefail
   export PATH=/usr/bin:/bin
@@ -39,7 +39,8 @@ prepare_terminal_update() (
        (.id | nonempty) and (.fromVersion | version) and (.targetVersion | version) and
        (has("reason") == false or (.reason | nonempty)) and
        ((.status == "committed" and .targetVersion == $active) or
-        ((.status | IN("failed", "rolled-back")) and .fromVersion == $active))))
+        ((.status | IN("failed", "rolled-back")) and .fromVersion == $active) or
+        (.status == "pending" and .fromVersion == $active and (.dbPath | nonempty)))))
   ' "$state" >/dev/null || {
     echo 'Unrecognized launcher state. Skipping startup update.' >&2
     exit 1
@@ -54,6 +55,8 @@ prepare_terminal_update() (
     elif [[ -d $rejected/$previous ]]; then
       rmdir "$rejected/$previous"
     fi
+    # Resume client trials unchanged, even if the next client replaces their outcome.
+    if jq -e '.update.status == "pending"' "$state" >/dev/null; then exit 42; fi
     # The launcher needs the recorded ID to finish deleting its backup.
     local id
     id=$(jq -er .update.id "$state") || exit 1
@@ -81,7 +84,6 @@ done
 current=$T3CODE_IMAGE_VERSION
 if [[ -f $state ]]; then
   current=$(jq -er .activeVersion "$state")
-  if jq -e '.update.status == "pending"' "$state" >/dev/null; then exit 0; fi
   prepare_terminal_update "$state" "$current" || exit 0
 else
   # A partial restore is not an empty home. Do not publish a new runtime.
