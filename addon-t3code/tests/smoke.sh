@@ -58,7 +58,7 @@ docker run --rm -i -v "${volume}:/data" --entrypoint sh "${image}" -c 'cat > /da
 }
 JSON
 
-container=$(docker run -d -v "${volume}:/data" "${image}")
+container=$(docker run -d --add-host api.github.com:127.0.0.1 -v "${volume}:/data" "${image}")
 
 # Follow startup once. The pairing event comes after package installation,
 # migrations and server readiness. Docker closes the stream if the app stops.
@@ -139,7 +139,11 @@ for victim in server launcher; do
     if [[ $1 == launcher ]]; then pid=$(ps -o ppid= -p "$pid" | tr -d " "); fi
     [[ $pid -gt 1 ]] && kill -KILL "$pid"
   ' bash "$victim"
-  status=$(timeout 60 docker wait "$container") || fail "$victim loss left the app running"
+  # The emulated engine can lose a wait notification during rapid shutdown.
+  if ! status=$(timeout -k 2 30 docker wait "$container"); then
+    [[ $(docker inspect -f '{{.State.Status}}' "$container") == exited ]] || fail "$victim loss left the app running"
+    status=$(docker inspect -f '{{.State.ExitCode}}' "$container")
+  fi
   [[ $status != 0 ]] || fail "$victim loss reported success"
   docker start "$container" >/dev/null
   inside timeout 90 curl -qfs --max-time 3 --retry 90 --retry-all-errors --retry-delay 1 http://127.0.0.1:3773/ >/dev/null || fail 'restart failed'

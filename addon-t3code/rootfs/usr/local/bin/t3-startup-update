@@ -1,0 +1,125 @@
+#!/bin/bash
+# Stage the newest compatible GitHub release. Leave activation and rollback to the launcher.
+
+# Check the executable and the trimmed version marker that the launcher requires.
+runtime_is_complete() {
+  # Directory of the requested runtime.
+  local dir="${versions_dir}/$1"
+
+  [[ -f "${dir}/t3" && -x "${dir}/t3" && -f "${dir}/.install-complete" ]] &&
+    [[ $(<"${dir}/.install-complete") =~ ^[[:space:]]*([^[:space:]]+)[[:space:]]*$ && "${BASH_REMATCH[1]}" == "$1" ]]
+}
+
+# Sort prereleases before the stable release and ignore build metadata.
+dpkg_version() {
+  # Version without its optional build suffix.
+  local version=${1%%+*}
+  printf '%s\n' "${version//-/\~}"
+}
+
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+set -euo pipefail
+# Ignore agent-installed programs and user curl settings.
+export PATH=/usr/bin:/bin
+# Use the same version tree as the launcher.
+readonly versions_dir="$T3CODE_HOME/runtime/versions"
+# Preserve the launcher's recovery record.
+readonly state="$T3CODE_HOME/runtime/service-state.json"
+# Compare against the selected runtime, not just the image tag.
+current=$T3CODE_IMAGE_VERSION
+if [[ -f $state ]]; then
+  current=$(jq -er .activeVersion "$state")
+  if jq -e '.update.status == "pending"' "$state" >/dev/null; then exit 0; fi
+  jq -e '.protocol == 4 and (.update == null or (.update.status | IN("committed", "failed", "rolled-back")))' "$state" >/dev/null || {
+    echo 'Unrecognized launcher state. Skipping startup update.' >&2
+    exit 0
+  }
+else
+  # Find the newest complete local version on first launch.
+  for path in "$versions_dir"/*; do
+    # Skip hidden staging directories and non-version names.
+    version=${path##*/}
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || continue
+    if runtime_is_complete "$version" && dpkg --compare-versions "$(dpkg_version "$version")" gt "$(dpkg_version "$current")"; then
+      current=$version
+    fi
+  done
+fi
+# Select only public stable releases or published dated nightly builds.
+channel=$(jq -r '.release_channel // "stable"' /data/options.json)
+case "$channel" in
+  stable) endpoint=/latest ;;
+  nightly) endpoint='?per_page=100' ;;
+  *) exit 1 ;;
+esac
+# Map the Debian platform to Home Assistant and upstream asset names.
+case $(dpkg --print-architecture) in
+  arm64) arch=aarch64; asset=arm64 ;;
+  amd64) arch=amd64; asset=x64 ;;
+  *) exit 1 ;;
+esac
+# Match the target before checking assets so an incomplete release cannot silently select an older build.
+target=$(curl -qfsSL --max-time 10 "https://api.github.com/repos/pingdotgg/t3code/releases$endpoint" |
+  jq -er --arg channel "$channel" --arg asset "$asset" '
+    (if $channel == "stable" then
+       select(.prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+     else
+       map(select(.draft == false and .prerelease == true and .published_at != null and
+         (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}\\.[0-9]+$"))))
+       | max_by(.tag_name | [scan("[0-9]+") | tonumber])
+     end)
+    | select(.draft == false and .published_at != null)
+    | (.tag_name | ltrimstr("v")) as $v
+    | select([.assets[].name] | index("SHA256SUMS") != null and index("t3-\($v)-linux-\($asset).tar.gz") != null)
+    | $v')
+if ! dpkg --compare-versions "$(dpkg_version "$target")" gt "$(dpkg_version "$current")"; then
+  if [[ $channel == stable && $current == *-nightly.* ]]; then
+    echo "Keeping $current until stable is newer than this nightly." >&2
+  fi
+  exit 0
+fi
+if [[ -f $state ]] && jq -e --arg v "$target" '.update.targetVersion == $v and (.update.status | IN("failed", "rolled-back"))' "$state" >/dev/null; then
+  exit 0
+fi
+if ! runtime_is_complete "$target"; then
+  # Keep the candidate invisible to the launcher until verification completes.
+  stage=$(mktemp -d "$versions_dir/.download.XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
+  TMPDIR=$stage /usr/local/bin/download-t3code.sh "$target" "$arch" "$stage" >&2
+  if [[ -e $versions_dir/$target || -L $versions_dir/$target ]]; then
+    mv "$versions_dir/$target" "$(mktemp -d "$versions_dir/.incomplete.XXXXXXXX")/"
+  fi
+  mv -T "$stage/$target" "$versions_dir/$target"
+  rmdir "$stage"
+  trap - EXIT
+fi
+# On first start the launcher discovers complete versions without a trial.
+[[ -f $state ]] || exit 0
+# Protocol 4 backs up the resolved SQLite file and its sidecars before trial.
+db=$T3CODE_HOME/userdata/statev2.sqlite
+[[ -f $db && $(realpath -e "$db") == "$db" ]] || exit 1
+# Reserve the full-copy allowance plus two 128 MiB WAL files.
+size=0
+for file in "$db"{,-wal,-shm,-journal}; do
+  [[ -e $file ]] || continue
+  [[ -f $file && ! -L $file ]] || exit 1
+  size=$((size + $(stat -c %s "$file")))
+done
+# Measure free space on the backup volume after staging.
+backup=$T3CODE_HOME/runtime/db-backup
+mkdir -p "$backup"
+[[ $(realpath -e "$backup") == "$backup" ]] || exit 1
+# Available bytes exclude blocks reserved by the filesystem.
+free=$(df -B1 --output=avail "$backup" | tail -1)
+(( free >= (size * 105 + 99) / 100 + 268435456 )) || { echo 'Insufficient space for a T3 database backup.' >&2; exit 1; }
+# Keep the current launcher active until it commits or restores this trial.
+next=$(mktemp "$state.XXXXXXXX")
+trap 'rm -f -- "$next"' EXIT
+jq -e --arg id "$(</proc/sys/kernel/random/uuid)" --arg db "$db" --arg from "$current" --arg to "$target" '
+  select(.protocol == 4 and .activeVersion == $from and .update.status != "pending")
+  | .update = {id:$id, fromVersion:$from, targetVersion:$to, dbPath:$db, status:"pending"}
+' "$state" > "$next"
+sync "$next"
+mv -fT "$next" "$state"
+sync -f "$state"
+echo "Starting T3 Code trial: $current -> $target" >&2

@@ -19,14 +19,8 @@ readonly app_env_dir=/run/t3code-env
 # Variables that the image or a dedicated option controls.
 readonly reserved_names='^(PATH|HOME|T3CODE_HOME|T3CODE_HOST|T3CODE_PORT|T3CODE_IMAGE_VERSION|T3CODE_LOG_LEVEL|T3CODE_TELEMETRY_ENABLED|SUPERVISOR_TOKEN|HASSIO_TOKEN)$'
 
-# Check the executable and the trimmed version marker that the launcher requires.
-runtime_is_complete() {
-  # Directory of the requested runtime.
-  local dir="${versions_dir}/$1"
-
-  [[ -f "${dir}/t3" && -x "${dir}/t3" && -f "${dir}/.install-complete" ]] &&
-    [[ $(<"${dir}/.install-complete") =~ ^[[:space:]]*([^[:space:]]+)[[:space:]]*$ && "${BASH_REMATCH[1]}" == "$1" ]]
-}
+# Share version checks with the bounded download process.
+source /usr/local/bin/t3-startup-update
 
 # Make the bundled runtime visible to the launcher without a copy in /data.
 link_image_runtime() {
@@ -53,13 +47,6 @@ link_image_runtime() {
     bashio::log.warning "T3 Code ${T3CODE_IMAGE_VERSION} has an invalid executable or version marker. Saved it in ${saved_dir}. Using the bundled copy."
   fi
   ln -s "${image_runtime_dir}" "${image_link}"
-}
-
-# Sort prereleases before the stable release and ignore build metadata.
-dpkg_version() {
-  # Version without its optional build suffix.
-  local version=${1%%+*}
-  printf '%s\n' "${version//-/\~}"
 }
 
 # Move the selection forward only when the image replaces an older release.
@@ -199,6 +186,10 @@ fi
 rm -f /run/t3code-memory-stop
 link_image_runtime
 select_active_version
+# Keep download failures separate from fatal local state errors.
+if ! timeout -k 5 180 /usr/local/bin/t3-startup-update; then
+  bashio::log.warning 'T3 Code update unavailable. Starting the local runtime.'
+fi
 apply_options
 install_packages
 run_init_commands
