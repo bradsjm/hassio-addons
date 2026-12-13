@@ -9,6 +9,7 @@
 
 # Map unexpected signals to an exit code that fits in one byte.
 status=$1
+[[ ! -e /run/t3code-memory-stop ]] || exit 0
 if [[ $status == 256 ]]; then
   # A deliberate s6 down request must not halt the container.
   [[ $(s6-svstat -o wantedup .) == true ]] || exit 0

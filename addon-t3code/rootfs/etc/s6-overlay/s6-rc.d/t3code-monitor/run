@@ -1,0 +1,110 @@
+#!/usr/local/bin/node
+'use strict';
+// Read kernel counters without invoking user tools.
+const fs = require('node:fs');
+// Use the s6 control interface for deliberate service stops.
+const { execFileSync } = require('node:child_process');
+// Keep the stop decision across monitor restarts only.
+const latch = '/run/t3code-memory-stop';
+// Read the configured threshold in MiB.
+const limit = JSON.parse(fs.readFileSync('/data/options.json')).memory_stop_mib || 0;
+// Count consecutive high samples.
+let high = 0;
+// Report unavailable measurements once per monitor lifetime.
+let warned = false;
+// Acknowledge a stop only after the process tree exits.
+let stopped = false;
+
+// Measure only the container's memory cgroup, excluding inactive file cache.
+function workingBytes() {
+  // Locate the memory controller in the container's cgroup namespace.
+  const v2 = fs.existsSync('/sys/fs/cgroup/memory.current');
+  // Reject shared host roots and unrelated counters.
+  const root = v2 ? '/sys/fs/cgroup' : '/sys/fs/cgroup/memory';
+  // Read one control file relative to the selected controller.
+  const read = name => fs.readFileSync(`${root}/${name}`, 'utf8');
+  // Check membership before trusting a root counter.
+  const members = read('cgroup.procs').split('\n');
+  if (!members.includes('1') || !members.includes(String(process.pid))) return NaN;
+  // Select the kernel-specific cache field.
+  const field = v2 ? /^inactive_file (\d+)$/m : /^total_inactive_file (\d+)$/m;
+  return Number(read(v2 ? 'memory.current' : 'memory.usage_in_bytes')) - Number(read('memory.stat').match(field)?.[1]);
+}
+
+// Capture descendants before shutdown reparents detached agents to PID 1.
+function stopWorkload() {
+  // Keep pairing down even if it has not yet produced a link.
+  const services = ['/run/service/t3code-pairing', '/run/service/t3code'];
+  // Include children in separate process groups and guard against PID reuse.
+  const targets = new Map();
+  // Identify a process by its kernel start time.
+  function started(pid) {
+    try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').pop().split(' ')[19]; }
+    catch { return undefined; }
+  }
+  // Find each service root under s6 supervision.
+  for (const service of services) {
+    // A service that is already down has no positive PID.
+    const pid = Number(execFileSync('/command/s6-svstat', ['-o', 'pid', service]));
+    if (pid > 1) targets.set(pid, started(pid));
+  }
+  // Build the process tree from one snapshot.
+  const rows = execFileSync('/usr/bin/ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8' })
+    .trim().split('\n').map(row => row.trim().split(/\s+/).map(Number));
+  for (const parent of targets.keys()) {
+    for (const [pid, ppid] of rows) if (ppid === parent) targets.set(pid, started(pid));
+  }
+  fs.writeFileSync(latch, 'stopping');
+  for (const service of services) {
+    execFileSync('/command/s6-svc', ['-d', service]);
+  }
+  // Allow graceful shutdown before killing remaining agents.
+  const deadline = Date.now() + 10000;
+  // Confirm termination without blocking health requests.
+  const check = setInterval(() => {
+    for (const [pid, start] of targets) {
+      if (!start || started(pid) !== start) targets.delete(pid);
+      else if (Date.now() >= deadline) {
+        try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+      }
+    }
+    if (!targets.size) {
+      stopped = true;
+      clearInterval(check);
+    }
+  }, 250);
+}
+
+// Reset the sequence on a low or missing measurement.
+function sample() {
+  // Treat unreadable counters as unavailable, never as high memory.
+  let bytes;
+  try { bytes = workingBytes(); } catch { bytes = NaN; }
+  if (!Number.isFinite(bytes) && !warned) {
+    console.warn('Container memory readings unavailable. Cannot enforce the memory threshold.');
+    warned = true;
+  }
+  high = bytes >= limit * 1048576 ? high + 1 : 0;
+  if (high === 3) {
+    clearInterval(timer);
+    console.warn(`Memory use ${Math.floor(bytes / 1048576)} MiB reached ${limit} MiB. Stopping T3 Code until app restart.`);
+    stopWorkload();
+  }
+}
+
+// Resume an interrupted stop without restarting T3.
+const timer = limit && !fs.existsSync(latch) ? setInterval(sample, 5000) : null;
+if (fs.existsSync(latch)) stopWorkload();
+
+// Give Supervisor a private health route independent of the public port.
+require('node:http').createServer(async (req, res) => {
+  if (req.url !== '/health' || req.method !== 'GET') return res.writeHead(404).end();
+  // Fail closed on probe timeout or connection errors.
+  let healthy = stopped;
+  if (!healthy) {
+    try {
+      healthy = (await fetch('http://127.0.0.1:3773/', { method: 'HEAD', signal: AbortSignal.timeout(2000) })).ok;
+    } catch { healthy = false; }
+  }
+  res.writeHead(healthy ? 200 : 503).end();
+}).listen(3799, '0.0.0.0');

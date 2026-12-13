@@ -196,6 +196,7 @@ if (( memory_stop_mib > 0 && memory_stop_mib < 512 )); then
   exit 1
 fi
 
+rm -f /run/t3code-memory-stop
 link_image_runtime
 select_active_version
 apply_options

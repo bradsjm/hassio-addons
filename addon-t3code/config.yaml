@@ -22,7 +22,7 @@ hassio_role: manager
 ports:
   3773/tcp: 3773
 webui: "http://[HOST]:[PORT:3773]"
-watchdog: "http://[HOST]:[PORT:3773]/"
+watchdog: "http://[HOST]:3799/health"
 map:
   - type: homeassistant_config
     read_only: false
