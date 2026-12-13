@@ -54,7 +54,7 @@ prepare_terminal_update() (
     id=$(jq -er .update.id "$state") || exit 1
     if [[ -d $T3CODE_HOME/runtime/db-backup/$id ]]; then
       echo 'Waiting for T3 Code to finish database backup cleanup.' >&2
-      exit 1
+      exit 42
     fi
     if [[ $previous != "$current" ]]; then
       mkdir -p "$rejected/$previous"

@@ -73,10 +73,13 @@ select_active_version() {
 
   if dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
     # Preserve client rollbacks and let the launcher finish backup cleanup first.
-    if /usr/bin/jq -e 'has("update")' "$state_file" >/dev/null &&
-      ! prepare_terminal_update "$state_file" "$active_version"; then
-      runtime_is_complete "$active_version" || return 1
-      return 0
+    if /usr/bin/jq -e 'has("update")' "$state_file" >/dev/null; then
+      prepare_terminal_update "$state_file" "$active_version" || {
+        # The bundled launcher discards a terminal backup before opening the
+        # selected runtime. If that runtime is gone, retry selection next boot.
+        [[ $? == 42 ]] || runtime_is_complete "$active_version" || return 1
+        return 0
+      }
     fi
     # The client already tried this release. Keep the rollback instead of retrying it as active.
     if [[ -d $T3CODE_HOME/runtime/rejected/$T3CODE_IMAGE_VERSION ]] ||
