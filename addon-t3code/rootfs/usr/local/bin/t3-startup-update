@@ -17,17 +17,18 @@ dpkg_version() {
   printf '%s\n' "${version//-/\~}"
 }
 
+# Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
+readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
+readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
+# Remember failed trials even when another channel replaces the launcher record.
+readonly rejected="$T3CODE_HOME/runtime/rejected"
+
 # Preserve terminal outcomes before either image or channel selection replaces state.
 prepare_terminal_update() (
   set -euo pipefail
   export PATH=/usr/bin:/bin
   # Launcher state and active version validated by the caller.
   local state=$1 current=$2
-  # Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
-  readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
-  readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
-  # Remember failed trials even when another channel replaces the launcher record.
-  readonly rejected="$T3CODE_HOME/runtime/rejected"
   # Only replace complete protocol-4 outcomes that agree with the active runtime.
   jq -e --arg pattern "^($stable|$nightly)\\z" '
     def version: type == "string" and test($pattern);
@@ -70,17 +71,12 @@ export PATH=/usr/bin:/bin
 # Use the same version tree as the launcher.
 readonly versions_dir="$T3CODE_HOME/runtime/versions"
 # Preserve the launcher's recovery record.
-readonly state="$T3CODE_HOME/runtime/service-state.json"
+state="$T3CODE_HOME/runtime/service-state.json"
 # Reclaim only the private mktemp directories left by a killed updater.
 for stage in "$versions_dir"/.download.????????; do
   [[ -d $stage && ! -L $stage ]] || continue
   rm -rf -- "$stage"
 done
-# Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
-readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
-readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
-# Store rejected releases across channel switches.
-readonly rejected="$T3CODE_HOME/runtime/rejected"
 # Compare against the selected runtime, not just the image tag.
 current=$T3CODE_IMAGE_VERSION
 if [[ -f $state ]]; then
