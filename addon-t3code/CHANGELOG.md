@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Check for stable or nightly updates at startup.
+- Add CPU affinity and a memory stop threshold.
+- Stop the app if the launcher dies unexpectedly.
+
 ## 0.1.15
 
 - First release, with T3 Code 0.1.15.

@@ -189,6 +189,13 @@ run_init_commands() {
   done
 }
 
+# Reject ambiguous thresholds before modifying the runtime.
+memory_stop_mib=$(/usr/bin/jq -r '.memory_stop_mib // 0' "$options_file")
+if (( memory_stop_mib > 0 && memory_stop_mib < 512 )); then
+  bashio::log.error 'Set the memory stop threshold to 0 or at least 512 MiB.'
+  exit 1
+fi
+
 link_image_runtime
 select_active_version
 apply_options

@@ -35,6 +35,9 @@ map:
   - type: ssl
 # The form shows options in this order: pairing first, options that run code as root last.
 options:
+  release_channel: stable
+  cpu_cores: 0
+  memory_stop_mib: 0
   log_pairing_link: true
   log_level: info
   telemetry: true
@@ -42,6 +45,9 @@ options:
   packages: []
   init_commands: []
 schema:
+  release_channel: list(stable|nightly)
+  cpu_cores: int(0,256)
+  memory_stop_mib: int(0,1048576)
   log_pairing_link: bool
   public_url: url?
   log_level: list(trace|debug|info|warn|error)

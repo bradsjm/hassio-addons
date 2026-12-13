@@ -6,4 +6,6 @@ The agents run as root with read and write access to the Home Assistant configur
 
 This app is not supported or endorsed by T3 Tools.
 
+Each start checks for a newer stable release by default. You can select nightly builds, restrict CPU use and stop T3 Code when memory use stays high.
+
 See [DOCS.md](DOCS.md) for setup, options, and limits.

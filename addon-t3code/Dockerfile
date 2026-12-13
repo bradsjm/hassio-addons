@@ -73,7 +73,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && rg --version \
     && fd --version \
     && git --version \
-    && gh --version
+    && gh --version \
+    && taskset --version
 
 COPY download-t3code.sh /usr/local/bin/
 RUN /usr/local/bin/download-t3code.sh "${BUILD_VERSION}" "${BUILD_ARCH}" /opt/t3code
