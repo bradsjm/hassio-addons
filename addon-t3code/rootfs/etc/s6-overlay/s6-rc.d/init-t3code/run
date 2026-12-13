@@ -73,7 +73,8 @@ select_active_version() {
 
   if dpkg --compare-versions "$(dpkg_version "${T3CODE_IMAGE_VERSION}")" gt "$(dpkg_version "${active_version}")"; then
     # The client already tried this release. Keep the rollback instead of retrying it as active.
-    if /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
+    if [[ -d $T3CODE_HOME/runtime/rejected/$T3CODE_IMAGE_VERSION ]] ||
+      /usr/bin/jq -e --arg version "${T3CODE_IMAGE_VERSION}" '
       .update.targetVersion == $version and (.update.status | IN("failed", "rolled-back"))
     ' "${state_file}" >/dev/null; then
       if runtime_is_complete "${active_version}"; then
@@ -189,6 +190,19 @@ if [[ ! -f $state_file ]] && compgen -G "$T3CODE_HOME/userdata/statev2.sqlite*" 
   bashio::log.error 'The database has no launcher state. Restore the app from a complete backup.'
   exit 1
 fi
+# A pending file inside an attempt means its state rename never happened.
+for unpublished in "$T3CODE_HOME"/runtime/rejected/*/pending; do
+  [[ -f $unpublished ]] || continue
+  # Move the entire directory out of selection before removing its file.
+  stale=$(mktemp -d "$T3CODE_HOME/runtime/.attempt.XXXXXXXX") || exit 1
+  mv -T "${unpublished%/pending}" "$stale" || exit 1
+done
+# Remove private staging files left before attempt publication.
+for stale in "$T3CODE_HOME"/runtime/.attempt.????????; do
+  [[ -d $stale && ! -L $stale ]] || continue
+  rm -f "$stale/pending"
+  rmdir "$stale"
+done
 link_image_runtime
 select_active_version
 # Keep download failures separate from fatal local state errors.

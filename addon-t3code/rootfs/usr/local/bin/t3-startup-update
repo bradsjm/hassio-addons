@@ -150,19 +150,19 @@ mkdir -p "$backup"
 free=$(df -B1 --output=avail "$backup" | tail -1)
 (( free >= (size * 105 + 99) / 100 + 268435456 )) || { echo 'Insufficient space for a T3 database backup.' >&2; exit 1; }
 # Keep the current launcher active until it commits or restores this trial.
-next=$(mktemp "$state.XXXXXXXX")
-trap 'rm -f -- "$next"' EXIT
+mkdir -p "$rejected"
+# Publish the attempt and its pending file together, never an empty marker.
+attempt=$(mktemp -d "$T3CODE_HOME/runtime/.attempt.XXXXXXXX")
+trap 'rm -rf -- "$attempt"' EXIT
+# Move this file into launcher state only after publishing its parent.
+next=$attempt/pending
 jq -e --arg id "$(</proc/sys/kernel/random/uuid)" --arg db "$db" --arg from "$current" --arg to "$target" '
   select(.protocol == 4 and .activeVersion == $from and .update.status != "pending")
   | .update = {id:$id, fromVersion:$from, targetVersion:$to, dbPath:$db, status:"pending"}
 ' "$state" > "$next"
-sync "$next"
-# Record the attempt before a paired client can replace the trial outcome.
-# Pending trials resume first. A commit clears the marker at the next start.
-mkdir -p "$rejected/$target"
-if ! mv -fT "$next" "$state"; then
-  rmdir "$rejected/$target"
-  exit 1
-fi
+sync -f "$next"
+mv -T "$attempt" "$rejected/$target"
+# Only the atomic state rename leaves an empty rejection marker.
+mv -fT "$rejected/$target/pending" "$state"
 sync -f "$state"
 echo "Starting T3 Code trial: $current -> $target" >&2
