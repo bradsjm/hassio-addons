@@ -2,13 +2,20 @@
 # shellcheck shell=bash
 # ==============================================================================
 # Stop the container when the T3 Code launcher fails.
-# The launcher restarts the server itself. If the launcher exits with an error,
+# If the server crashes, the launcher exits with an error. In both cases,
 # the Supervisor watchdog must see a stopped container.
 # $1 is the exit code of the launcher, or 256 when a signal ended it.
 # ==============================================================================
 
-if [[ "${1}" -ne 0 ]] && [[ "${1}" -ne 256 ]]; then
-  bashio::log.error "T3 Code launcher exited with code ${1}. Stopping the app."
-  echo "${1}" > /run/s6-linux-init-container-results/exitcode
+# Map unexpected signals to an exit code that fits in one byte.
+status=$1
+if [[ $status == 256 ]]; then
+  # A deliberate s6 down request must not halt the container.
+  [[ $(s6-svstat -o wantedup .) == true ]] || exit 0
+  status=$((128 + $2))
+fi
+if [[ $status != 0 ]]; then
+  bashio::log.error "T3 Code launcher exited with code ${status}. Stopping the app."
+  echo "${status}" > /run/s6-linux-init-container-results/exitcode
   exec /run/s6/basedir/bin/halt
 fi

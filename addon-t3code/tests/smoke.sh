@@ -7,7 +7,8 @@
 # pairing link without a Supervisor. Init commands run in order despite failure.
 # Defects: user tools or proxies break startup or pairing, variables lose data
 # or override app settings, command text leaks, or an included tool is missing.
-# No other test in this repository starts this app image.
+# Only this test checks server and launcher loss with real startup options.
+# A detached server must not survive the launcher or lose workspace data.
 # ==============================================================================
 
 set -euo pipefail
@@ -122,4 +123,35 @@ startup_log=$(docker logs "${container}" 2>&1)
    "${startup_log#*'/pair#token='}" != *'/pair#token='* &&
    "${startup_log#*"${token}"}" != *"${token}"* ]] || fail "expected one pairing link and no extra copy of the token"
 
-echo "PASS: T3 Code answers on port 3773 with options applied"
+inside() { docker exec "${container}" "$@"; }
+identity=$(inside cat /data/t3/userdata/environment-id)
+[[ -n "$identity" ]] || fail 'empty environment identity'
+inside sh -ec '
+  echo retained > /data/home/workspace-probe
+  jq ".log_pairing_link=false | .packages=[] | .init_commands=[]" /data/options.json > /data/next
+  mv /data/next /data/options.json
+'
+
+# Simulate a Supervisor restart after an abnormal container exit.
+for victim in server launcher; do
+  inside bash -ec '
+    pid=$(jq -er .pid /data/t3/userdata/server-runtime.json)
+    if [[ $1 == launcher ]]; then pid=$(ps -o ppid= -p "$pid" | tr -d " "); fi
+    [[ $pid -gt 1 ]] && kill -KILL "$pid"
+  ' bash "$victim"
+  status=$(timeout 60 docker wait "$container") || fail "$victim loss left the app running"
+  [[ $status != 0 ]] || fail "$victim loss reported success"
+  docker start "$container" >/dev/null
+  inside timeout 90 curl -qfs --max-time 3 --retry 90 --retry-all-errors --retry-delay 1 http://127.0.0.1:3773/ >/dev/null || fail 'restart failed'
+  inside bash -ec '
+    pid=$(jq -er .pid /data/t3/userdata/server-runtime.json)
+    launcher=$(pgrep -f "[/]t3 __service-launcher$")
+    [[ $launcher =~ ^[0-9]+$ && $(pgrep -P "$launcher" -x t3) == "$pid" ]]
+    [[ $(cat /data/home/workspace-probe) == retained ]]
+  ' || fail 'wrong server ownership or workspace lost'
+  [[ $(inside cat /data/t3/userdata/environment-id) == "$identity" ]] || fail 'identity changed'
+  since=$(docker inspect -f '{{.State.StartedAt}}' "$container")
+  restart_log=$(docker logs --since "$since" "$container" 2>&1)
+  [[ $restart_log != *'token='* && $restart_log != *'Pairing token'* ]] || fail 'pairing credential logged on restart'
+done
+echo 'PASS: options, pairing, crash recovery and persistence'
