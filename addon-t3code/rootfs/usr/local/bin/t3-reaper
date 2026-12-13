@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""Keep orphaned agents under the s6 service until all descendants exit."""
+import ctypes
+import os
+import signal
+import sys
+from pathlib import Path
+
+# Adopt orphaned descendants, including processes that start new sessions.
+PR_SET_CHILD_SUBREAPER = 36
+if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+    sys.exit('Cannot supervise detached T3 Code processes.')
+
+# Keep the launcher responsible for graceful shutdown and database cleanup.
+launcher = os.fork()
+if launcher == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+
+
+# Bound the time a frozen launcher can delay a memory stop.
+def force_stop(signum, frame):
+    """Kill an unresponsive launcher so its children transfer to this process."""
+    stop(signal.SIGKILL, frame)
+
+
+# Forward the service stop and bound the graceful shutdown interval.
+def stop(signum, frame):
+    """Forward a stop only while the original launcher is our child."""
+    if launcher:
+        try:
+            os.kill(launcher, signum)
+            if signum == signal.SIGTERM:
+                signal.alarm(10)
+        except ProcessLookupError:
+            pass
+
+
+signal.signal(signal.SIGALRM, force_stop)
+signal.signal(signal.SIGTERM, stop)
+# Reap detached agents during normal operation as well as at shutdown.
+while True:
+    # Wait for a direct child or an adopted orphan.
+    pid, status = os.wait()
+    if pid == launcher:
+        launcher = None
+        break
+
+# Reparenting exposes the next generation after each parent exits.
+children = Path('/proc/thread-self/children')
+while True:
+    for child in children.read_text().split():
+        try:
+            os.kill(int(child), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    try:
+        os.wait()
+    except ChildProcessError:
+        break
+
+# Propagate launcher failure to the s6 finish script.
+code = os.waitstatus_to_exitcode(status)
+sys.exit(code if code >= 0 else 128 - code)

@@ -33,7 +33,10 @@ start
 [[ $(probe) == 200 ]]
 docker exec "$app" bash -ec '
   pid=$(jq -er .pid /data/t3/userdata/server-runtime.json)
-  grep -Eq "^Cpus_allowed_list:[[:space:]]+[0-9]+$" /proc/$pid/status
+  allowed=$(grep ^Cpus_allowed_list /proc/1/status | cut -f2)
+  first=${allowed%%[,-]*}
+  child=$(pgrep -P "$pid" -o)
+  for p in "$pid" "$child"; do [[ $(grep ^Cpus_allowed_list /proc/$p/status | cut -f2) == "$first" ]]; done
   kill -STOP "$pid"
 '
 [[ $(probe) == 503 ]]
@@ -57,7 +60,9 @@ cat > /usr/bin/curl <<'CURL'
 url=${!#}
 case $url in
   https://api.github.com/*) cat /data/feed ;;
-  *) echo "${!#}" >> /data/downloads; cp "/data/${url##*/}" "${@: -2:1}" ;;
+  */SHA256SUMS) cp /data/SHA256SUMS "${@: -2:1}" ;;
+  *) if [[ -f /data/interrupt ]]; then echo partial > "${@: -2:1}"; kill -TERM "$PPID"; exit 1; fi
+     echo "$url" >> /data/downloads; cp "/data/${url##*/}" "${@: -2:1}" ;;
 esac
 CURL
 feed() {
@@ -76,10 +81,21 @@ if t3-startup-update; then exit 1; fi
 cmp initial "$state"
 [[ ! -e t3/runtime/versions/0.1.16 ]]
 cp sums SHA256SUMS
+[[ -z $(find t3/runtime/versions -name '.download.*') ]]
+touch interrupt
+if t3-startup-update; then exit 1; fi
+rm interrupt
+cmp initial "$state"
+[[ -z $(find t3/runtime/versions -name '.download.*') ]]
 mkdir t3/runtime/versions/0.1.16
-mkdir t3/runtime/versions/.download.interrupted
+touch t3/runtime/versions/0.1.16/probe
+mkdir t3/runtime/versions/.download.deadbeef
+# A real database record distinguishes restore from empty database creation.
+python3 -c 'import sqlite3; sqlite3.connect("t3/userdata/statev2.sqlite").executescript("CREATE TABLE recovery_probe AS SELECT 413 AS value;")'
 t3-startup-update
 jq -e '.activeVersion=="0.1.15" and .update.status=="pending" and .update.targetVersion=="0.1.16"' "$state"
+[[ ! -e t3/runtime/versions/.download.deadbeef ]]
+[[ -f $(find t3/runtime/versions/.incomplete.* -name probe) ]]
 cp "$state" pending
 cp downloads before
 t3-startup-update
@@ -88,7 +104,7 @@ cmp before downloads
 # A candidate that damages the database before readiness must roll back.
 cd t3/runtime/versions/0.1.16
 mv t3 real
-printf '#!/bin/bash\necho broken > /data/t3/userdata/statev2.sqlite\nexit 23\n' > t3
+printf '#!/bin/bash\ntouch /data/candidate-ran\necho broken > /data/t3/userdata/statev2.sqlite\nexec "$(dirname "$0")/real" "$@" --invalid-trial-option\n' > t3
 chmod +x t3
 FIXTURES
 start
@@ -97,6 +113,8 @@ stop
 helper -s <<'TRIAL'
 cd /data
 state=t3/runtime/service-state.json
+test -e candidate-ran
+python3 -c 'import sqlite3; assert sqlite3.connect("t3/userdata/statev2.sqlite").execute("SELECT value FROM recovery_probe").fetchall() == [(413,)]'
 cp "$state" rollback
 echo '#!/bin/bash' > /usr/bin/curl
 echo 'cat /data/feed' >> /usr/bin/curl
@@ -104,6 +122,10 @@ t3-startup-update
 cmp rollback "$state"
 mv t3/runtime/versions/0.1.16/{real,t3}
 cp initial "$state"
+t3-startup-update
+cmp initial "$state"
+# Reset the fixture to a separate installation that has never rejected this release.
+rm -d t3/runtime/rejected/0.1.16
 t3-startup-update
 jq -e '.update.status=="pending"' "$state"
 TRIAL
@@ -121,7 +143,11 @@ printf '#!/bin/bash\ncat /data/feed\n' > /usr/bin/curl
 for version in 0.1.18 0.1.17-nightly.20261212.10; do
   jq -n --arg v "$version" '{protocol:4,activeVersion:$v}' > "$state"
   cp "$state" newer
-  t3-startup-update
+  mkdir "t3/runtime/versions/$version"
+  ln -s ../0.1.16/t3 "t3/runtime/versions/$version/t3"
+  echo "$version" > "t3/runtime/versions/$version/.install-complete"
+  bashio /etc/s6-overlay/s6-rc.d/init-t3code/run
+  rm -r "t3/runtime/versions/$version"
   cmp newer "$state"
 done
 if bashio /etc/s6-overlay/s6-rc.d/init-t3code/run; then exit 1; fi
@@ -129,9 +155,16 @@ cmp newer "$state"
 printf '{' > "$state"
 if bashio /etc/s6-overlay/s6-rc.d/init-t3code/run; then exit 1; fi
 [[ $(<"$state") == '{' ]]
+jq '.update={status:"rolled-back"}' good > "$state"
+cp "$state" invalid
+t3-startup-update
+cmp invalid "$state"
+rm "$state"
+t3-startup-update
+[[ ! -e $state ]]
 cp good "$state"
 jq '.release_channel="nightly"' options.json > next; mv next options.json
-jq '[. as $release | (10,9) as $n | ("0.1.17-nightly.20261212."+($n|tostring)) as $v | $release | .prerelease=true | .tag_name=("v"+$v) | .assets[1].name |= sub("0.1.16";$v)]' feed > next; mv next feed
+jq '[. as $release | (10,9,"012") as $n | ("0.1.17-nightly.20261212."+($n|tostring)) as $v | $release | .prerelease=true | .tag_name=("v"+$v) | .assets[1].name |= sub("0.1.16";$v)]' feed > next; mv next feed
 candidate=0.1.17-nightly.20261212.10
 mkdir "t3/runtime/versions/$candidate"
 ln -s ../0.1.16/t3 "t3/runtime/versions/$candidate/t3"
@@ -140,24 +173,54 @@ t3-startup-update
 jq -e --arg v "$candidate" '.update.targetVersion==$v' "$state"
 cp good "$state"
 rm -r "t3/runtime/versions/$candidate"
-jq '.memory_stop_mib=512 | .release_channel="stable"' options.json > next; mv next options.json
+jq '.memory_stop_mib=512 | .cpu_cores=0 | .release_channel="stable"' options.json > next; mv next options.json
+# Supply controlled counters for either cgroup layout. Leave other reads intact.
+cat > /data/counters.cjs <<'NODE'
+const fs = require('node:fs');
+const read = fs.readFileSync;
+fs.readFileSync = (p, ...args) => {
+  if (/^\/sys\/fs\/cgroup\//.test(p)) {
+    if (p.endsWith('/cgroup.procs')) return '1\n' + process.pid + '\n';
+    if (p.endsWith('/memory.stat')) return 'inactive_file 0\ntotal_inactive_file 0\n';
+    if (/memory\.(current|usage_in_bytes)$/.test(p)) return fs.existsSync('/data/high') ? '536870912' : '0';
+  }
+  return read(p, ...args);
+};
+NODE
+cat > /data/workload <<'WORKLOAD'
+#!/bin/bash
+if [[ $1 == __service-launcher && ! -e /data/high ]]; then
+  setsid -f sh -c 'echo $$ > /data/agent-pid; exec /bin/sleep infinity'
+fi
+exec /usr/local/bin/t3-real "$@"
+WORKLOAD
+chmod +x /data/workload
 BOUNDARIES
-# Supply three high samples without allocating host memory. The real monitor
-# still controls s6 and answers the independent watchdog probe.
 app=$(docker run -d --network "$network" --network-alias t3 --add-host api.github.com:127.0.0.1 -v "$volume:/data" --entrypoint bash "$image" -ec '
   file=/etc/s6-overlay/s6-rc.d/t3code-monitor/run
-  if [[ -e /tmp/monitor.cjs ]]; then exec /init; fi
-  cp "$file" /tmp/monitor.cjs
-  printf "#!/usr/local/bin/node\n" > "$file"
-  printf "%s\n" "const fs = require(\"node:fs\"); const read = fs.readFileSync;
-  fs.readFileSync = (p,...args) => String(p).endsWith(\"/memory.current\") ? String(2**32) : read(p,...args);
-  require(\"/tmp/monitor.cjs\");" >> "$file"
+  if [[ ! -e /usr/local/bin/t3-real ]]; then
+    mv /usr/local/bin/t3 /usr/local/bin/t3-real
+    cp /data/workload /usr/local/bin/t3
+    cp "$file" /tmp/monitor.cjs
+    printf "#!/bin/sh\nexec /usr/local/bin/node --require /data/counters.cjs /tmp/monitor.cjs\n" > "$file"
+  fi
   exec /init')
-docker exec "$app" timeout 45 curl -qfs --retry 40 --retry-delay 1 --retry-all-errors localhost:3773 >/dev/null
-docker exec "$app" bash -ec 'timeout 45 tail -f /dev/null --pid=$(jq -er .pid /data/t3/userdata/server-runtime.json)'
+docker exec "$app" timeout 90 curl -qfs --retry 90 --retry-delay 1 --retry-all-errors localhost:3773 >/dev/null
+docker exec "$app" bash -ec '
+  pid=$(jq -er .pid /data/t3/userdata/server-runtime.json)
+  for p in "$pid" "$(pgrep -P "$pid" -o)"; do
+    [[ $(grep ^Cpus_allowed_list /proc/$p/status) == "$(grep ^Cpus_allowed_list /proc/1/status)" ]]
+  done
+  [[ $(ps -o ppid= -p "$(cat /data/agent-pid)" | tr -d " ") == $(pgrep -x t3-reaper) ]]
+  touch /data/high
+  /command/s6-svwait -D -t 45000 /run/service/t3code /run/service/t3code-pairing
+  test ! -e /proc/$(cat /data/agent-pid)
+'
 docker run --rm --network "$network" --entrypoint curl "$image" -qfs --retry 8 --retry-delay 1 http://t3:3799/health
-[[ $(probe) == 200 ]]
-if docker exec "$app" curl -qfs localhost:3773 >/dev/null; then exit 1; fi
+for check in 1 2; do
+  [[ $(probe) == 200 ]]
+  docker exec "$app" python3 -c 'import socket, errno; assert socket.socket().connect_ex(("127.0.0.1",3773)) == errno.ECONNREFUSED'
+done
 docker exec "$app" sh -ec 'jq .memory_stop_mib=0 /data/options.json > /data/next; mv /data/next /data/options.json'
 docker restart "$app" >/dev/null
 docker exec "$app" timeout 90 curl -qfs --retry 90 --retry-delay 1 --retry-all-errors localhost:3773 >/dev/null

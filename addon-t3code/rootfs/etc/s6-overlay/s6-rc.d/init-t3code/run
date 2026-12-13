@@ -187,7 +187,7 @@ rm -f /run/t3code-memory-stop
 link_image_runtime
 select_active_version
 # Keep download failures separate from fatal local state errors.
-if ! timeout -k 5 180 /usr/local/bin/t3-startup-update; then
+if ! /usr/bin/timeout -k 5 180 /usr/local/bin/t3-startup-update; then
   bashio::log.warning 'T3 Code update unavailable. Starting the local runtime.'
 fi
 apply_options

@@ -25,16 +25,51 @@ export PATH=/usr/bin:/bin
 readonly versions_dir="$T3CODE_HOME/runtime/versions"
 # Preserve the launcher's recovery record.
 readonly state="$T3CODE_HOME/runtime/service-state.json"
+# Reclaim only the private mktemp directories left by a killed updater.
+for stage in "$versions_dir"/.download.????????; do
+  [[ -d $stage && ! -L $stage ]] || continue
+  rm -rf -- "$stage"
+done
+# Recognize canonical stable and dated nightly versions, not arbitrary prereleases.
+readonly stable='(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)'
+readonly nightly="$stable-nightly[.][1-9][0-9]{7}[.](0|[1-9][0-9]*)"
+# Remember failed trials even when another channel replaces the launcher record.
+readonly rejected="$T3CODE_HOME/runtime/rejected"
 # Compare against the selected runtime, not just the image tag.
 current=$T3CODE_IMAGE_VERSION
 if [[ -f $state ]]; then
   current=$(jq -er .activeVersion "$state")
   if jq -e '.update.status == "pending"' "$state" >/dev/null; then exit 0; fi
-  jq -e '.protocol == 4 and (.update == null or (.update.status | IN("committed", "failed", "rolled-back")))' "$state" >/dev/null || {
+  # Only replace complete protocol-4 outcomes that agree with the active runtime.
+  jq -e --arg pattern "^($stable|$nightly)\\z" '
+    def version: type == "string" and test($pattern);
+    def nonempty: type == "string" and test("[^[:space:]]");
+    .protocol == 4 and (.activeVersion | version) and
+    (has("update") == false or
+      (.activeVersion as $active | .update |
+       (.id | nonempty) and (.fromVersion | version) and (.targetVersion | version) and
+       (has("reason") == false or (.reason | nonempty)) and
+       ((.status == "committed" and .targetVersion == $active) or
+        ((.status | IN("failed", "rolled-back")) and .fromVersion == $active))))
+  ' "$state" >/dev/null || {
     echo 'Unrecognized launcher state. Skipping startup update.' >&2
     exit 0
   }
+  if jq -e 'has("update")' "$state" >/dev/null; then
+    # Reject outcomes that the launcher would refuse to decode.
+    from=$(jq -er .update.fromVersion "$state")
+    previous=$(jq -er .update.targetVersion "$state")
+    dpkg --compare-versions "$(dpkg_version "$previous")" gt "$(dpkg_version "$from")" || exit 1
+    if [[ $previous != "$current" ]]; then
+      mkdir -p "$rejected/$previous"
+    fi
+  fi
 else
+  # A partial restore is not an empty home. Do not publish a new runtime.
+  if compgen -G "$T3CODE_HOME/userdata/statev2.sqlite*" >/dev/null; then
+    echo 'Launcher state missing for an existing database. Skipping startup update.' >&2
+    exit 0
+  fi
   # Find the newest complete local version on first launch.
   for path in "$versions_dir"/*; do
     # Skip hidden staging directories and non-version names.
@@ -60,12 +95,12 @@ case $(dpkg --print-architecture) in
 esac
 # Match the target before checking assets so an incomplete release cannot silently select an older build.
 target=$(curl -qfsSL --max-time 10 "https://api.github.com/repos/pingdotgg/t3code/releases$endpoint" |
-  jq -er --arg channel "$channel" --arg asset "$asset" '
+  jq -er --arg channel "$channel" --arg asset "$asset" --arg stable "^v$stable\\z" --arg nightly "^v$nightly\\z" '
     (if $channel == "stable" then
-       select(.prerelease == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+       select(.prerelease == false and (.tag_name | test($stable)))
      else
        map(select(.draft == false and .prerelease == true and .published_at != null and
-         (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}\\.[0-9]+$"))))
+         (.tag_name | test($nightly))))
        | max_by(.tag_name | [scan("[0-9]+") | tonumber])
      end)
     | select(.draft == false and .published_at != null)
@@ -78,9 +113,7 @@ if ! dpkg --compare-versions "$(dpkg_version "$target")" gt "$(dpkg_version "$cu
   fi
   exit 0
 fi
-if [[ -f $state ]] && jq -e --arg v "$target" '.update.targetVersion == $v and (.update.status | IN("failed", "rolled-back"))' "$state" >/dev/null; then
-  exit 0
-fi
+[[ ! -d $rejected/$target ]] || exit 0
 if ! runtime_is_complete "$target"; then
   # Keep the candidate invisible to the launcher until verification completes.
   stage=$(mktemp -d "$versions_dir/.download.XXXXXXXX")

@@ -9,7 +9,11 @@ bashio::log.info "Starting T3 Code (image version ${T3CODE_IMAGE_VERSION})"
 
 # Agents start in the Home Assistant configuration directory.
 cd /homeassistant || exit 1
-# Do not let a user-installed t3 in the persistent home replace the launcher.
+# Keep orphaned agents inside the service when the memory guard is enabled.
+command=(/usr/local/bin/t3 __service-launcher)
+if /usr/bin/jq -e '.memory_stop_mib >= 512' /data/options.json >/dev/null; then
+  command=(/usr/local/bin/t3-reaper "${command[@]}")
+fi
 # Limit only the launcher and its children to assigned logical CPUs.
 cores=$(/usr/bin/jq -r '.cpu_cores // 0' /data/options.json) || exit 1
 if (( cores > 0 )); then
@@ -23,6 +27,6 @@ if (( cores > 0 )); then
       }
     }
   }' /proc/self/status) || exit 1
-  exec taskset -c "$cpus" /usr/local/bin/t3 __service-launcher
+  exec /usr/bin/taskset -c "$cpus" "${command[@]}"
 fi
-exec /usr/local/bin/t3 __service-launcher
+exec "${command[@]}"

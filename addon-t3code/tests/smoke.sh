@@ -132,6 +132,17 @@ inside sh -ec '
   mv /data/next /data/options.json
 '
 
+# Synchronize with the final sleep after the pairing service finishes logging.
+docker exec -i "$container" sh -e <<'PREPARE'
+mkfifo /data/pairing-done
+cat > /data/home/.local/bin/sleep <<'SLEEP'
+#!/bin/sh
+if [ "$1" = infinity ]; then echo done > /data/pairing-done; fi
+exec /bin/sleep "$@"
+SLEEP
+chmod +x /data/home/.local/bin/sleep
+PREPARE
+
 # Simulate a Supervisor restart after an abnormal container exit.
 for victim in server launcher; do
   inside bash -ec '
@@ -154,6 +165,7 @@ for victim in server launcher; do
     [[ $(cat /data/home/workspace-probe) == retained ]]
   ' || fail 'wrong server ownership or workspace lost'
   [[ $(inside cat /data/t3/userdata/environment-id) == "$identity" ]] || fail 'identity changed'
+  inside timeout 20 cat /data/pairing-done >/dev/null || fail 'pairing service did not finish'
   since=$(docker inspect -f '{{.State.StartedAt}}' "$container")
   restart_log=$(docker logs --since "$since" "$container" 2>&1)
   [[ $restart_log != *'token='* && $restart_log != *'Pairing token'* ]] || fail 'pairing credential logged on restart'
