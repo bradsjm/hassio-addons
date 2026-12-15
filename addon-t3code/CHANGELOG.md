@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added optional T3 Connect setup and disconnection, with cloudflared included in the image.
+
 ## 0.1.15
 
 - First release, with T3 Code 0.1.15.

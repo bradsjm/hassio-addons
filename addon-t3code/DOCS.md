@@ -19,6 +19,20 @@ Home Assistant builds the image on your machine. Allow about 1.4 GB for the imag
 - **Wrong address:** Set **Public URL** to the address that reaches T3 Code, not the Home Assistant dashboard. The hosted web app at `app.t3.codes` requires HTTPS. On a local HTTP network, use the pairing link directly or use the desktop or mobile app.
 - **Missing or expired link:** Create a link from a paired client in **Settings > Sharing & access**. Otherwise, enable **Log pairing link** and restart the app. If startup took more than 3 minutes, check the server log before you restart.
 
+## T3 Connect
+
+T3 Connect gives devices on your T3 account remote access without port forwarding. It works independently of **Log pairing link** and **Public URL**. Allow outbound HTTPS and TCP and UDP port 7844. The app includes the cloudflared relay client.
+
+**Keep the log private.** Anyone who uses the sign-in code can link this server to their account and control Home Assistant. Only start setup if you trust everyone who can read the log. In T3 Code, enable **Settings > Sharing & access > Require approval for new devices**.
+
+1. Set **T3 Connect** to `link`, save, and restart the app.
+2. Open **Log**. Use the T3 Connect URL and code to sign in on another device. If T3 already has a valid sign-in, it can skip this step. Local access remains available during setup.
+3. After authorization, set **T3 Connect** to `unchanged` and restart the app. Sign in to the same account on your other devices. Check **Settings > Environments** to confirm the connection.
+
+If the code expires, restart with `link` to retry. Each start requests at most one code. Leaving `link` selected can enable remote access again after a disconnect.
+
+To disconnect, choose `unlink` and restart. This keeps the CLI sign-in. If the command fails, the app stops before the server can reopen the tunnel. Check the log and retry. If T3 cannot remove the remote record, deregister the host in your T3 account. Return the option to `unchanged` after disconnection.
+
 ## Access that the agents have
 
 Agents run as root inside the app container. They have:
@@ -43,6 +57,7 @@ Anyone who pairs with the server gets the same access. Treat a pairing link as a
 |---|---|---|
 | **Log pairing link** | on | Requests one link at each start. If the address is unknown, the log shows a token instead. Both expire after 15 minutes. |
 | **Public URL** | empty | The HTTP or HTTPS address for pairing, for example `https://t3.example.com`. Do not include a path. Leave blank to use the host IPv4 address and mapped port. |
+| **T3 Connect** | `unchanged` | Keep the current state, request remote access with `link`, or disconnect with `unlink`. |
 | **Server log level** | `info` | The minimum level for server logs: `trace`, `debug`, `info`, `warn`, or `error`. This does not hide pairing links. |
 | **Send usage data** | on | Allows T3 Code to send usage events and relay connection diagnostics. See [T3 Code telemetry](https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md) for independent opt-outs. |
 | **Environment variables** | empty | Variables for T3 Code, its agents, and init commands. Home Assistant stores the values as plain text. |

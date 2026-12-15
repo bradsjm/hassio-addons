@@ -15,7 +15,7 @@ Use this file as the primary guide for agentic coding work here.
 - MCPX runtime entrypoint: `addon-mcpx/rootfs/etc/services.d/mcpx/run`
 - T3 Code config: `addon-t3code/config.yaml`
 - T3 Code container definition: `addon-t3code/Dockerfile`
-- T3 Code services (s6-rc): `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/` (`init-t3code`, `t3code`, `t3code-pairing`)
+- T3 Code services (s6-rc): `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/` (`init-t3code`, `t3code`, `t3code-pairing`, `t3code-connect`). Set `t3_connect: link` to authorize once per start after server readiness. `init-t3code` handles `unlink` before starting the server.
 - Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `addon-t3code/download-t3code.sh`, `.github/scripts/*`
 
 ## Build / Lint / Test Commands

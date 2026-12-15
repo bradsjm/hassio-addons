@@ -194,3 +194,11 @@ select_active_version
 apply_options
 install_packages
 run_init_commands
+
+# Remove the saved tunnel before the server can reopen it. Keep the CLI sign-in.
+if /usr/bin/jq -e '.t3_connect == "unlink"' "${options_file}" >/dev/null; then
+  if ! /usr/bin/timeout -k 5 60 /usr/local/bin/t3 connect unlink; then
+    bashio::log.error "T3 Connect could not disconnect. Startup stopped to prevent remote access. Check the command output and restart the app."
+    exit 1
+  fi
+fi

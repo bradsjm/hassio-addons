@@ -3,6 +3,9 @@ ARG NODE_VERSION=24.24.0
 ARG UV_VERSION=0.13.14
 ARG YQ_VERSION=4.54.3
 
+# T3 Connect needs a relay client before headless sign-in.
+FROM cloudflare/cloudflared:2026.12.0 AS relay
+
 # Debian trixie ships Node.js 20, which is too old for current agent CLIs.
 FROM node:${NODE_VERSION}-trixie-slim AS node-runtime
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
@@ -59,6 +62,7 @@ RUN apt-get update \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
 
+COPY --from=relay /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -67,6 +71,7 @@ COPY --from=yq /usr/bin/yq /usr/local/bin/yq
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && test "$(node --version)" = "v${NODE_VERSION}" \
+    && cloudflared version \
     && npm --version \
     && uv --version \
     && yq --version \

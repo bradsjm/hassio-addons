@@ -5,6 +5,9 @@ configuration:
   public_url:
     name: Public URL
     description: Use the T3 Code address without a path, such as https://t3.example.com. Leave blank to use the Home Assistant host address and mapped port.
+  t3_connect:
+    name: T3 Connect
+    description: Choose link to allow remote access or unlink to disconnect. Anyone who can read the sign-in code in the log can link their account and control Home Assistant. Choose unchanged after setup.
   log_level:
     name: Server log level
   telemetry:
