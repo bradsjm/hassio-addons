@@ -1,18 +1,19 @@
 # AGENTS.md
 
-This repository contains Home Assistant add-ons for Hyperion.NG and MCPX.
+This repository contains Home Assistant add-ons for Hyperion.NG and Signalbox.
 Use this file as the primary guide for agentic coding work here.
 
 ## Repo Overview
 
-- Add-on paths: `addon-hyperion-ng/`, `addon-mcpx/`
+- Add-on paths: `addon-hyperion-ng/`, `addon-signalbox/`
 - Core metadata: `repository.json`
 - Hyperion config: `addon-hyperion-ng/config.yaml`
 - Hyperion container definition: `addon-hyperion-ng/Dockerfile`
 - Hyperion runtime entrypoint: `addon-hyperion-ng/run.sh`
-- MCPX config: `addon-mcpx/config.yaml`
-- MCPX container definition: `addon-mcpx/Dockerfile`
-- MCPX runtime entrypoint: `addon-mcpx/rootfs/etc/services.d/mcpx/run`
+- Signalbox config: `addon-signalbox/config.yaml`
+- Signalbox container definition: `addon-signalbox/Dockerfile`
+- Signalbox runtime entrypoint: `addon-signalbox/run.sh`
+- Signalbox checks: `addon-signalbox/tests/verify.sh` and `python3 addon-signalbox/tests/test_runtime.py`
 - Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `.github/scripts/*`
 
 ## Build / Lint / Test Commands
@@ -114,7 +115,7 @@ This script reads and atomically updates the top-level version in `addon-hyperio
 
 ## CI / GitHub Actions
 
-- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-mcpx.yml`
+- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-signalbox.yml`
 - Hyperion CI validates the configured release assets, builds each supported architecture, and publishes a generic manifest only from `main` pushes.
 - CI uses helper scripts in `.github/scripts/`.
 

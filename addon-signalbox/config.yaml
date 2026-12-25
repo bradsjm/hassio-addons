@@ -1,0 +1,27 @@
+name: Signalbox
+version: "0.4.0"
+slug: signalbox
+description: MCP gateway and web UI for MCP servers
+startup: application
+stage: experimental
+arch:
+  - aarch64
+  - amd64
+init: false
+timeout: 60
+ingress: false
+host_network: false
+apparmor: true
+docker_api: true
+ports:
+  8080/tcp: 8080
+ports_description:
+  8080/tcp: Signalbox web UI and MCP endpoint
+webui: "http://[HOST]:[PORT:8080]"
+options:
+  log_level: info
+schema:
+  public_url: url
+  admin_password: password
+  log_level: list(debug|info|warn|error)
+image: "docker.io/bradsjm/addon-signalbox"

@@ -1,16 +1,16 @@
-name: Addon-MCPX
+name: Addon-Signalbox
 
 on:
   pull_request:
     paths:
-      - addon-mcpx/**
-      - .github/workflows/addon-mcpx.yml
+      - addon-signalbox/**
+      - .github/workflows/addon-signalbox.yml
   push:
     branches:
       - main
     paths:
-      - addon-mcpx/**
-      - .github/workflows/addon-mcpx.yml
+      - addon-signalbox/**
+      - .github/workflows/addon-signalbox.yml
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,9 @@ permissions:
 
 env:
   ARCHITECTURES: '["amd64", "aarch64"]'
-  IMAGE_NAME: addon-mcpx
+  IMAGE_NAME: addon-signalbox
   REGISTRY_PREFIX: docker.io/bradsjm
-  VERSION: 0.2.0
+  VERSION: 0.4.0
 
 jobs:
   prepare:
@@ -51,14 +51,14 @@ jobs:
       - uses: home-assistant/builder/actions/build-image@2026.06.0
         with:
           arch: ${{ matrix.arch }}
-          context: addon-mcpx
+          context: addon-signalbox
           image: ${{ matrix.image }}
           image-tags: ${{ env.VERSION }}
           version: ${{ env.VERSION }}
           labels: |
             io.hass.type=app
-            io.hass.name=MCPX Server
-            io.hass.description=MCPX gateway and control plane add-on.
+            io.hass.name=Signalbox
+            io.hass.description=MCP gateway and web UI for MCP servers
           container-registry: docker.io
           container-registry-username: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_USER) || 'unused' }}
           container-registry-password: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_PASSWORD) || 'unused' }}
@@ -81,11 +81,11 @@ jobs:
           container-registry-password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
   validation:
-    name: Validate MCPX contracts
+    name: Validate Signalbox contracts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Run static and runtime tests
         run: |
-          addon-mcpx/tests/verify.sh
-          python3 addon-mcpx/tests/test_runtime.py
+          addon-signalbox/tests/verify.sh
+          python3 addon-signalbox/tests/test_runtime.py

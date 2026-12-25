@@ -1,0 +1,12 @@
+configuration:
+  public_url:
+    name: Public URL
+    description: Exact HTTP or HTTPS origin used to open Signalbox (host and optional port only; no path, query, fragment, or credentials).
+  admin_password:
+    name: Admin password
+    description: Sets the administrator account password on first start. Changing this option later does not reset an existing account.
+  log_level:
+    name: Log level
+    description: Minimum severity written to the add-on log.
+network:
+  8080/tcp: Signalbox web UI and MCP endpoint
