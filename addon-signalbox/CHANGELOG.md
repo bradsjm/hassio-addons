@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-1
+
+- Adds the Signalbox icon to the add-on store.
+- Automatically derives `public_url` from the Home Assistant hostname and mapped `8080/tcp` port when blank.
+
 ## [0.4.0](https://github.com/bradsjm/signalbox/releases/tag/v0.4.0)
 
 - Initial release of the Signalbox Home Assistant add-on (`slug: signalbox`) for `amd64` and `aarch64`.

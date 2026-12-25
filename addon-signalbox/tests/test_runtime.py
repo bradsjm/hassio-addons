@@ -1,5 +1,6 @@
 """Start Signalbox only with valid options and working non-root Docker access.
 
+Using the internal port in the public URL can break clients after a port change.
 A root-only probe or ignored daemon failure could leave local servers unusable.
 The image build checks binaries, not startup behavior, and CI has no Supervisor.
 """
@@ -50,6 +51,9 @@ printf '%s\\n' "$SIGNALBOX_PUBLIC_URL" "$SIGNALBOX_PORT" "$SIGNALBOX_LOG_LEVEL" 
         source = source.replace('/data/signalbox', str(self.root / 'data'))
         helpers = '''
 bashio::config() { printf '%s' "${!1}"; }
+bashio::info.hostname() { echo "$ha_host"; }
+bashio::app.port() { test "$1" = 8080 && echo "$mapped_port"; }
+bashio::log.info() { echo "$*"; }
 bashio::log.error() { echo "$*" >&2; }
 install() { echo "$@" >> permissions; mkdir -p "${!#}"; }
 '''
@@ -76,8 +80,23 @@ install() { echo "$@" >> permissions; mkdir -p "${!#}"; }
                 (data / 'master.key').write_text('existing')
         self.assertEqual((data / 'master.key').read_text(), 'existing')
 
+    def test_automatic_origin(self):
+        for setting, host, expected in (('null', 'ha', 'ha.local'), ('', 'ha.example.org', 'ha.example.org')):
+            with self.subTest(host=host):
+                result = self.launch(public_url=setting, ha_host=host, mapped_port='9123')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((self.root / 'started').read_text().splitlines()[:2],
+                                 [f'http://{expected}:9123', '8080'])
+
+    def test_unavailable_origin(self):
+        for options in ({}, {'ha_host': 'null', 'mapped_port': '8080'},
+                        {'ha_host': 'ha', 'mapped_port': ''}, {'ha_host': 'ha', 'mapped_port': 'null'}):
+            with self.subTest(options=options):
+                self.assertNotEqual(self.launch(public_url='null', **options).returncode, 0)
+        self.assertFalse((self.root / 'calls').exists())
+
     def test_invalid_options(self):
-        for url in ('null', '', 'ftp://host', 'http://host/', 'https://user@host',
+        for url in ('ftp://host', 'http://host/', 'https://user@host',
                     'http://host?q', 'http://host#f', 'http://host:0', 'http://host:65536'):
             with self.subTest(url=url):
                 self.assertNotEqual(self.launch(public_url=url).returncode, 0)

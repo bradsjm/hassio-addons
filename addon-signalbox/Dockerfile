@@ -1,8 +1,9 @@
-# Select the same release for both target architectures.
-ARG BUILD_VERSION=0.4.0
-FROM ghcr.io/bradsjm/signalbox:${BUILD_VERSION} AS upstream
+# Pin the server independently of Home Assistant packaging revisions.
+FROM ghcr.io/bradsjm/signalbox:0.4.0 AS upstream
 FROM ghcr.io/home-assistant/base-debian:trixie-2026.11.1
 
+# Accept the add-on version supplied by the Home Assistant builder.
+ARG BUILD_VERSION
 # Accept the architecture supplied by the Home Assistant builder.
 ARG BUILD_ARCH
 # Let Signalbox drain requests and stop its runners before forced termination.

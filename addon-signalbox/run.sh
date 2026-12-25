@@ -1,8 +1,22 @@
 #!/usr/bin/with-contenv bashio
 set -euo pipefail
 
-# Restrict the Supervisor-validated URL to a browser origin.
+# An explicit browser origin takes precedence over the local network address.
 SIGNALBOX_PUBLIC_URL=$(bashio::config public_url)
+if [[ -z $SIGNALBOX_PUBLIC_URL || $SIGNALBOX_PUBLIC_URL == null ]]; then
+  # Supervisor supplies the host name and the external port, not the container port.
+  if ! host=$(bashio::info.hostname) || ! port=$(bashio::app.port 8080) ||
+     [[ -z $host || $host == null || -z $port || $port == null ]]; then
+    bashio::log.error 'Could not detect public_url because the Home Assistant hostname or mapped host port for 8080/tcp is unavailable. Map port 8080/tcp in the Network tab or set public_url in the add-on configuration, then restart the add-on.'
+    exit 1
+  fi
+  if [[ $host != *.* ]]; then
+    host+=.local
+  fi
+  SIGNALBOX_PUBLIC_URL="http://$host:$port"
+  bashio::log.info "public_url is not set; using automatic URL: ${SIGNALBOX_PUBLIC_URL}"
+fi
+
 # Match DNS labels or a bracketed IPv6 host and an optional decimal port.
 label='[[:alnum:]]([[:alnum:]-]{0,61}[[:alnum:]])?'
 # Keep the port as the last capture for range validation.

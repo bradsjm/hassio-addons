@@ -19,9 +19,9 @@ Home Assistant Supervisor mounts `/run/docker.sock` only when **Protection Mode*
 ## Installation
 
 1. Add this repository to Home Assistant and install **Signalbox** from the **Add-on store**.
-2. Open the **Configuration** tab and set `public_url` and `admin_password`.
+2. Open the **Configuration** tab and set `admin_password`. Set `public_url` only if you need to override the automatic URL.
 3. Review the Docker privilege warning above, then open the **Info** tab and turn off **Protection Mode**.
-4. Start the add-on and open the web UI at your configured `public_url`.
+4. Start the add-on and open the web UI at your `public_url` (or the automatic URL logged at startup).
 
 ## Migration from MCPX
 

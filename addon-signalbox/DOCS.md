@@ -15,24 +15,26 @@ Home Assistant mounts `/run/docker.sock` only when **Protection Mode** is off. S
 ## Installation
 
 1. Install the **Signalbox** add-on from the **Add-on store**.
-2. Open the **Configuration** tab and set `public_url` and `admin_password`.
+2. Open the **Configuration** tab and set `admin_password`. Set `public_url` only if you need to override the automatic URL.
 3. Save the configuration.
 4. Review the **Security and Docker access** section above.
 5. Open the **Info** tab and disable **Protection Mode**.
-6. Start the add-on and open the web UI at your configured `public_url`.
+6. Start the add-on and open the web UI at your `public_url` (or the automatic URL logged at startup).
 
 ## Configuration
 
-### `public_url` (required)
+### `public_url` (optional)
 
-Set `public_url` to the exact HTTP or HTTPS origin you use to open Signalbox in your browser. Include the scheme, hostname, and port if non-default. Do not include credentials, a path, a query string, or a fragment.
+Leave `public_url` blank to detect `http://<hostname>.local:<mapped-port>` from the Home Assistant hostname and mapped `8080/tcp` port. Qualified hostnames are preserved without an extra `.local` suffix.
+
+To override the automatic URL, set `public_url` to the exact HTTP or HTTPS origin you use to open Signalbox in your browser. Include the scheme, hostname, and port if non-default. Do not include credentials, a path, a query string, or a fragment.
 
 Examples:
 
 - Direct LAN access on the default port: `http://homeassistant.local:8080`
 - Reverse proxy over HTTPS: `https://signalbox.example.com`
 
-If you change the host port mapping for `8080/tcp` in the **Network** tab, update `public_url` to match the new port and restart the add-on.
+If you change the host port mapping for `8080/tcp` in the **Network** tab, restart the add-on to update the automatic URL, or update your manual `public_url` to match. If you disable the host port mapping, set `public_url` manually.
 
 ### `admin_password` (required)
 

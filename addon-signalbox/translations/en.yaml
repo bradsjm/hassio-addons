@@ -1,7 +1,7 @@
 configuration:
   public_url:
     name: Public URL
-    description: Exact HTTP or HTTPS origin used to open Signalbox (host and optional port only; no path, query, fragment, or credentials).
+    description: Leave blank to detect the URL from the Home Assistant hostname and mapped port 8080. To override, enter an HTTP or HTTPS origin with host and optional port only (no path, query, fragment, or credentials).
   admin_password:
     name: Admin password
     description: Sets the administrator account password on first start. Changing this option later does not reset an existing account.

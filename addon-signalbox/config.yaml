@@ -1,5 +1,5 @@
 name: Signalbox
-version: "0.4.0"
+version: "0.4.0-1"
 slug: signalbox
 description: MCP gateway and web UI for MCP servers
 startup: application
@@ -21,7 +21,7 @@ webui: "http://[HOST]:[PORT:8080]"
 options:
   log_level: info
 schema:
-  public_url: url
+  public_url: url?
   admin_password: password
   log_level: list(debug|info|warn|error)
 image: "docker.io/bradsjm/addon-signalbox"
