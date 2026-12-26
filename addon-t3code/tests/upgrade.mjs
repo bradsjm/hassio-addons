@@ -23,6 +23,9 @@ const ticket = await fetch(`${base}/api/auth/websocket-ticket`, {
 assert.equal(ticket.status, 200);
 const ws = new WebSocket(`ws://127.0.0.1:3773/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent((await ticket.json()).ticket)}`);
 await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+function sanitize(message = '') {
+  return String(message).split('\n')[0].replace(/\S{24,}/g, '[redacted]');
+}
 let next = 0;
 function rpc(tag, payload = {}) {
   const id = String(++next);
@@ -34,7 +37,7 @@ function rpc(tag, payload = {}) {
       if (String(frame.requestId) !== id || frame._tag !== 'Exit') return;
       if (frame.exit._tag !== 'Success') {
         const reason = frame.exit.cause?.[0]?.error?.reason ?? '';
-        const safe = String(reason).split('\n')[0].replace(/\S{24,}/g, '[redacted]');
+        const safe = sanitize(reason);
         return reject(new Error(`${tag} rejected: ${safe}`));
       }
       resolve(frame.exit.value);
@@ -48,7 +51,7 @@ try {
   assert.equal(resources.totalMemoryBytes, 3221225472);
   assert.ok(resources.diskTotalBytes > 0 && resources.diskFreeBytes >= 0);
   if (process.argv[2] === 'providers') {
-    for (const [driver, targetVersion] of [['pi', '1.12.0'], ['opencode', '2.6.7']]) {
+    for (const [driver, minimum] of [['pi', '1.12.0'], ['opencode', '2.6.7']]) {
       const refresh = async () => {
         const {providers} = await rpc('server.refreshProviders');
         return providers.find(p => p.driver === driver && p.instanceId === driver);
@@ -72,10 +75,20 @@ try {
       } while (Date.now() < deadline);
       assert.ok(current?.enabled && current.installed, driver + ' not detected as enabled and installed');
       console.log('Updating', driver, current.version);
-      await rpc('server.updateProvider', {provider: driver, instanceId: driver, targetVersion});
-      const version = execFileSync(driver, ['--version'], {encoding: 'utf8'}).trim();
-      assert.equal(version, driver === 'pi' ? targetVersion : 'opencode v' + targetVersion);
-      console.log('PASS:', driver, targetVersion);
+      const {providers} = await rpc('server.updateProvider', {provider: driver, instanceId: driver});
+      const updated = providers.find(p => p.driver === driver && p.instanceId === driver);
+      const state = updated?.updateState;
+      if (state?.status !== 'succeeded') {
+        throw new Error(`${driver} maintenance ${state?.status ?? 'missing'}: ${sanitize(state?.message ?? '')}`);
+      }
+      const output = execFileSync(driver, ['--version'], {encoding: 'utf8'}).trim();
+      const version = driver === 'opencode' ? output.replace(/^opencode v/, '') : output;
+      assert.match(version, /^\d+\.\d+\.\d+$/, driver + ' expected a stable version');
+      assert.equal(version, updated.installedVersion ?? updated.version, driver + ' CLI disagrees with T3');
+      const floor = minimum.split('.').map(Number);
+      const differences = version.split('.').map((part, i) => Number(part) - floor[i]);
+      assert.ok((differences.find(n => n !== 0) ?? 0) >= 0, driver + ' below ' + minimum);
+      console.log('PASS:', driver, version);
     }
   } else {
     await assert.rejects(rpc('server.updateServer', {targetVersion: 'invalid'}), /rejected/);

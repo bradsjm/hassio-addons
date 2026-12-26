@@ -79,12 +79,14 @@ if [[ $mode == --upgrade ]]; then
   agent opencode --version | grep -Fx 'opencode v2.6.6'
   pair
   printf '%s' "$link" | agent timeout 360 node /tmp/upgrade.mjs providers
+  pi_version=$(agent pi --version)
+  opencode_version=$(agent opencode --version)
   stop
   start
   [[ $(project) == "$original" ]]
   agent t3 --version | grep -Fx 't3 v0.1.18'
-  agent pi --version | grep -Fx '1.12.0'
-  agent opencode --version | grep -Fx 'opencode v2.6.7'
+  agent pi --version | grep -Fx "$pi_version"
+  agent opencode --version | grep -Fx "$opencode_version"
   exit 0
 fi
 agent bash -eu <<'CHECK'
