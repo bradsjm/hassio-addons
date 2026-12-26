@@ -14,3 +14,29 @@ if [[ ! -e /data/t3/.project-added ]]; then
   /usr/local/bin/t3-user /usr/local/bin/t3 project add --title 'Home Assistant' /homeassistant
   /usr/local/bin/t3-user /usr/bin/touch /data/t3/.project-added
 fi
+
+# Wait briefly for an already enrolled node, not interactive enrollment.
+if jq -e '(.tailscale // "disabled") != "disabled"' /data/options.json >/dev/null; then
+  deadline=$((SECONDS+10))
+  while [[ ! -s /run/t3-serve-url ]] && (( SECONDS < deadline )); do sleep 1; done
+fi
+# Prefer the private HTTPS origin to a plain HTTP LAN link.
+if [[ -s /run/t3-serve-url ]]; then
+  origin=$(</run/t3-serve-url)
+elif jq -e '.lan_access' /data/options.json >/dev/null &&
+     host=$(bashio::info.hostname) && port=$(bashio::app.port 3773) &&
+     [[ $host =~ ^[[:alnum:]][[:alnum:].-]*$ && $host != null && $host != localhost && $host != 127.* &&
+        $port =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)); then
+  [[ $host == *.* ]] || host+=.local
+  origin="http://$host:$port"
+else
+  echo 'No direct network route. No T3 pairing link issued.'
+  exit 0
+fi
+# Output only the expiring URL, not the complete credential response.
+if link=$(/usr/local/bin/t3-user /usr/local/bin/t3 auth pairing create --ttl 5m --base-url "$origin" --json 2>/dev/null |
+    jq -er '.pairUrl | strings' 2>/dev/null) && [[ $link == "$origin/pair#token="?* ]]; then
+  echo "Pair within five minutes. This link grants full access: $link"
+else
+  echo 'Could not create a pairing link.' >&2
+fi

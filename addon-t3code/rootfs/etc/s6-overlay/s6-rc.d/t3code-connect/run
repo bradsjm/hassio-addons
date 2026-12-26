@@ -1,0 +1,34 @@
+#!/bin/bash
+# Make at most one authorization request without delaying the local service.
+set -euo pipefail
+# Skip the relay entirely when no account is configured.
+email=$(jq -r '.t3_connect_email // empty' /data/options.json)
+[[ -n $email ]] || exit 0
+trap 'echo "Could not verify T3 Connect. Check the account and network, then restart." >&2' ERR
+# Use the same persistent T3 identity as the running service.
+connect() {
+  /usr/bin/timeout 30 /usr/local/bin/t3-user /usr/local/bin/t3 connect "$@" --json
+}
+# Wait for the service before checking for an existing account.
+deadline=$((SECONDS+180))
+until curl -fsS --max-time 2 http://127.0.0.1:3773/ >/dev/null 2>&1; do
+  (( SECONDS < deadline )) || exit 1
+  sleep 1
+done
+# Require a known unlinked state before requesting remote access.
+linked=$(connect status 2>/dev/null | jq -er '.linked | booleans | tostring')
+[[ $linked == false ]] || exit 0
+# The CLI reports an absent request as a specific error.
+if ! request=$(connect request status 2>&1); then
+  [[ $request == *'No T3 Connect request on this machine'* ]] || exit 1
+  request='{"status":"absent"}'
+fi
+case $(jq -r '.status' <<< "$request" 2>/dev/null) in
+  pending) ;;
+  approved) exit 0 ;;
+  absent|expired|denied|cancelled) request=$(connect --for "$email" 2>/dev/null) ;;
+  *) echo 'Unknown T3 Connect request state.' >&2; exit 1 ;;
+esac
+# Show the confirmation code only.
+code=$(jq -er '.code | strings | select(test("^[a-zA-Z0-9-]+$"))' <<< "$request")
+echo "Approve T3 Connect only if the code matches: $code"
