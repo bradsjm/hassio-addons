@@ -1,7 +1,19 @@
 configuration:
   lan_access:
     name: LAN access
-    description: Exposes the T3 Code web UI over HTTP on the local network. Disable to bind to loopback only for Tailscale or T3 Connect access.
+    description: Exposes the T3 Code web UI on the local network over HTTP, or HTTPS when SSL is enabled. Disable to bind to loopback only for Tailscale or T3 Connect access.
+  ssl:
+    name: SSL
+    description: Serves the LAN web UI over HTTPS on port 3773 with no HTTP fallback. Requires LAN access and trusted matching files in /ssl; restart the add-on after certificate renewal.
+  certfile:
+    name: Certificate file
+    description: Plain filename in /ssl for the TLS certificate chain (no subdirectories). Used when SSL and LAN access are enabled.
+  keyfile:
+    name: Private key file
+    description: Plain filename in /ssl for the TLS private key (no subdirectories). Used when SSL and LAN access are enabled.
+  pairing_hostname:
+    name: Pairing hostname
+    description: Hostname override for the LAN pairing link (for example, homeassistant.iot). Leave blank for automatic detection; does not change the Open Web UI host.
   t3_connect_email:
     name: T3 Connect email
     description: Requests a T3 Connect relay link on startup and prints the approval code in the add-on log. Clearing this field stops new requests without unlinking an existing connection.
@@ -24,5 +36,5 @@ configuration:
     name: Environment variables
     description: Literal name and value pairs exported to T3 Code, providers, and T3 terminals (not SSH). Reserved add-on and Supervisor variables cannot be overridden.
 network:
-  3773/tcp: T3 Code web UI (HTTP)
+  3773/tcp: T3 Code web UI (HTTP or HTTPS)
   22223/tcp: SSH server (requires SSH authorized key)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Adds optional LAN HTTPS (`ssl`, default `false`) using an internal nginx TLS proxy on `3773/tcp` forwarding to T3 Code on `127.0.0.1:3774` when both `ssl` and `lan_access` are enabled, with no HTTP fallback on `3773/tcp`.
+- Adds `certfile` (`fullchain.pem`) and `keyfile` (`privkey.pem`) plain-filename options under the read-only `/ssl` mount, and optional `pairing_hostname` to override only the LAN pairing link host while **Open Web UI** uses `[PROTO:ssl]://[HOST]:[PORT:3773]` with the dashboard host.
+- Documents read-only `/ssl` mount visibility (all keys in `/ssl` are readable by container `root` T3 Code and providers even when `ssl` is disabled, and trusted SSH users may read world-readable files) and restarting the add-on after certificate renewal.
+
 ## 1.0.0
 
 - Initial experimental release of the T3 Code Home Assistant add-on (`slug: t3code`, `docker.io/bradsjm/addon-t3code`) for `amd64` and `aarch64`, seeded with T3 Code `0.1.18`.

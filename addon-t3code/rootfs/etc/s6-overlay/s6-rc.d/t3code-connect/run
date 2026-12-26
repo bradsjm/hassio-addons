@@ -11,7 +11,7 @@ connect() {
 }
 # Wait for the service before checking for an existing account.
 deadline=$((SECONDS+180))
-until curl -fsS --max-time 2 http://127.0.0.1:3773/ >/dev/null 2>&1; do
+until curl -fsS --max-time 2 "http://127.0.0.1:$(</run/t3-port)"/ >/dev/null 2>&1; do
   if (( SECONDS >= deadline )); then
     echo 'T3 Code did not become ready. No T3 Connect request issued.' >&2
     exit 1

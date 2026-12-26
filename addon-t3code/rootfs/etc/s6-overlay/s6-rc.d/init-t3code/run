@@ -21,6 +21,32 @@ if [[ ! -w /homeassistant ]]; then
   exit 1
 fi
 
+# Reserve the public port for nginx only when LAN HTTPS is enabled.
+port=3773
+if jq -e '.lan_access and .ssl' "$options" >/dev/null; then
+  port=3774
+  # Resolve only filenames within the read-only certificate mount.
+  for option in certfile keyfile; do
+    # Reject path components and links outside the mount.
+    file=$(jq -er ".$option" "$options")
+    if [[ ! $file =~ ^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$ || ! -f /ssl/$file || $(realpath -e "/ssl/$file") != /ssl/* ]]; then
+      echo "Invalid HTTPS $option. Specify a file in /ssl." >&2
+      exit 1
+    fi
+    ln -sfn "/ssl/$file" "/run/t3-$option"
+  done
+  # nginx can accept mismatched keys of different algorithm families.
+  certificate_key=$(openssl x509 -in /run/t3-certfile -pubkey -noout)
+  # Do not prompt for a passphrase during unattended startup.
+  public_key=$(openssl pkey -in /run/t3-keyfile -passin pass: -pubout)
+  if [[ $certificate_key != "$public_key" ]]; then
+    echo 'HTTPS certificate and private key do not match.' >&2
+    exit 1
+  fi
+  /usr/sbin/nginx -t -q -c /etc/nginx/t3.conf </dev/null
+fi
+echo "$port" >/run/t3-port
+
 # Write literal shell assignments for the root runtime only.
 apply_options() {
   # Read NUL-delimited entries to retain empty values and trailing newlines.
@@ -41,8 +67,8 @@ apply_options() {
   echo 'export HOME=/data/home USER=root LOGNAME=root T3CODE_HOME=/data/t3 NPM_CONFIG_PREFIX=/data/home/.npm-global'
   echo 'export LANG=C.UTF-8 LC_ALL=C.UTF-8 SHELL=/bin/bash EDITOR=nano'
   echo 'export PATH=/usr/local/bin:/data/home/.local/bin:/data/home/.npm-global/bin:/data/home/.opencode/bin:/usr/bin:/bin'
-  printf 'export T3CODE_IMAGE_VERSION=%q T3CODE_PORT=3773\n' "$T3CODE_IMAGE_VERSION"
-  if jq -e '.lan_access == true' "$options" >/dev/null; then
+  printf 'export T3CODE_IMAGE_VERSION=%q T3CODE_PORT=%s\n' "$T3CODE_IMAGE_VERSION" "$port"
+  if jq -e '.lan_access == true and (.ssl | not)' "$options" >/dev/null; then
     echo 'export T3CODE_HOST=0.0.0.0'
   else
     echo 'export T3CODE_HOST=127.0.0.1'

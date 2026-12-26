@@ -16,7 +16,7 @@ Use this file as the primary guide for agentic coding work here.
 - Signalbox checks: `addon-signalbox/tests/verify.sh` and `python3 addon-signalbox/tests/test_runtime.py`
 - T3 Code config and translations: `addon-t3code/config.yaml`, `addon-t3code/translations/en.yaml`
 - T3 Code container definition and downloader: `addon-t3code/Dockerfile`, `addon-t3code/download-t3code.sh`
-- T3 Code runtime entrypoints: `addon-t3code/rootfs/usr/local/bin/{t3,t3-user,t3-shell}`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{init-t3code,t3code,t3code-pairing,t3code-connect,tailscaled,tailscale-serve,sshd}/run`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{t3code,t3code-pairing}/finish`
+- T3 Code runtime entrypoints: `addon-t3code/rootfs/usr/local/bin/{t3,t3-user,t3-shell}`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{init-t3code,t3code,t3code-pairing,t3code-connect,t3-https,tailscaled,tailscale-serve,sshd}/run`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{t3code,t3code-pairing}/finish`
 - T3 Code checks: `addon-t3code/tests/verify.sh`, `addon-t3code/tests/smoke.sh`, `addon-t3code/tests/upgrade.mjs`
 - Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `addon-t3code/download-t3code.sh`, `.github/scripts/*`
 
@@ -56,11 +56,11 @@ Examples:
 - Download and verify a single T3 Code runtime archive:
   `./addon-t3code/download-t3code.sh <version> <arch> <install_root>`
 - Build a local T3 Code image (`arch=amd64` with `platform=linux/amd64`, or `arch=aarch64` with `platform=linux/arm64`):
-  `docker buildx build --platform linux/arm64 --build-arg BUILD_ARCH=aarch64 --build-arg BUILD_VERSION=1.0.0 --load -t local/addon-t3code:1.0.0-aarch64 addon-t3code`
+  `docker buildx build --platform linux/arm64 --build-arg BUILD_ARCH=aarch64 --build-arg BUILD_VERSION=1.1.0 --load -t local/addon-t3code:1.1.0-aarch64 addon-t3code`
 - Run the disposable startup, tools, SSH, permissions, and Docker socket smoke test:
-  `addon-t3code/tests/smoke.sh local/addon-t3code:1.0.0-aarch64`
-- Run the disposable T3 server and managed provider upgrade test (`addon-t3code/tests/upgrade.mjs`):
-  `addon-t3code/tests/smoke.sh local/addon-t3code:1.0.0-aarch64 --upgrade`
+  `addon-t3code/tests/smoke.sh local/addon-t3code:1.1.0-aarch64`
+- Run the disposable HTTPS/WebSocket T3 server and managed provider upgrade test (`addon-t3code/tests/upgrade.mjs`):
+  `addon-t3code/tests/smoke.sh local/addon-t3code:1.1.0-aarch64 --upgrade`
 
 Notes:
 - ARM64 `verify.sh`, `smoke.sh`, and `smoke.sh --upgrade` passed (T3 `0.1.17` to `0.1.18`, Pi `1.11.0` to `1.12.0`, OpenCode `2.6.6` to `2.6.7`). Native `amd64` runs, live HAOS validation, live T3 Connect and Tailscale account checks, and final critical review remain pending.

@@ -34,7 +34,7 @@ if ! ts status --json 2>/dev/null | jq -e '.BackendState=="Running"' >/dev/null;
   fi
   rm -f "$dir/key"
 fi
-if ! ts serve --bg http://127.0.0.1:3773; then
+if ! ts serve --bg "http://127.0.0.1:$(</run/t3-port)"; then
   echo 'Tailscale Serve failed. Check HTTPS availability.' >&2
   exit 1
 fi

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Serve the LAN endpoint only when initialization reserved it for TLS.
+set -eu
+[[ $(</run/t3-port) == 3774 ]] || exit 0
+exec /usr/sbin/nginx -c /etc/nginx/t3.conf -g 'daemon off;'

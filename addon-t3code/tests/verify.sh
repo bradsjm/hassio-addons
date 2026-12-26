@@ -11,6 +11,10 @@ config = yaml.safe_load(Path(sys.argv[1]).read_text())
 labels = yaml.safe_load(Path('translations/en.yaml').read_text())
 expected = {
     'lan_access': (True, 'bool'),
+    'ssl': (False, 'bool'),
+    'certfile': ('fullchain.pem', 'str'),
+    'keyfile': ('privkey.pem', 'str'),
+    'pairing_hostname': ('', 'str?'),
     't3_connect_email': ('', 'str?'),
     'tailscale': ('disabled', 'list(disabled|persistent|ephemeral)'),
     'tailscale_auth_key': ('', 'password?'),
@@ -27,8 +31,9 @@ for label in labels['configuration'].values():
     assert label['name'] and label['description']
 assert config['ports'] == {'3773/tcp': 3773, '22223/tcp': 22223}
 assert config['ports'].keys() == labels['network'].keys() == config['ports_description'].keys()
-assert config['webui'] == 'http://[HOST]:[PORT:3773]', 'incorrect Web UI port or template'
-assert config['map'] == [{'type': 'homeassistant_config', 'path': '/homeassistant', 'read_only': False}]
+assert config['webui'] == '[PROTO:ssl]://[HOST]:[PORT:3773]', 'incorrect Web UI port or template'
+assert config['map'] == [{'type': 'homeassistant_config', 'path': '/homeassistant', 'read_only': False},
+                         {'type': 'ssl', 'read_only': True}]
 assert config['hassio_role'] == 'homeassistant'
 assert all(config[k] is True for k in ('apparmor', 'homeassistant_api', 'hassio_api', 'docker_api'))
 assert not any(config.get(k) for k in ('ingress', 'host_network', 'full_access', 'host_pid', 'privileged'))

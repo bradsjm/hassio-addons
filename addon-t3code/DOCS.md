@@ -1,6 +1,6 @@
 # T3 Code Add-on
 
-T3 Code runs a coding server for Home Assistant configuration and scripts in `/homeassistant`. It runs as container `root` under s6-overlay and uses direct Web UI access (`http://[HOST]:[PORT:3773]`) without Ingress because T3 Code denies iframe framing.
+T3 Code runs a coding server for Home Assistant configuration and scripts in `/homeassistant`. It runs as container `root` under s6-overlay and uses direct Web UI access (`[PROTO:ssl]://[HOST]:[PORT:3773]`) without Ingress because T3 Code denies iframe framing.
 
 ## Status
 
@@ -8,9 +8,15 @@ This add-on is in the `experimental` stage. Local ARM64 contract, smoke, and upg
 
 ## Security and permissions
 
-### LAN HTTP exposure
+### LAN HTTP and optional HTTPS
 
-`LAN access` (`lan_access`) defaults to `true` and binds T3 Code to `0.0.0.0:3773` over plain HTTP. Run T3 Code only on a trusted local network. To disable LAN HTTP access, set `LAN access` to `false` and connect through Tailscale Serve HTTPS or T3 Connect.
+`LAN access` (`lan_access`) defaults to `true` and binds T3 Code to `0.0.0.0:3773` over plain HTTP. Run direct HTTP only on a trusted local network.
+
+Tailscale Serve HTTPS is still the preferred encrypted option: set `LAN access` to `false` and enable `Tailscale mode`, or connect through T3 Connect. If you need direct LAN HTTPS, enable `SSL` (`ssl: true`) while `LAN access` is `true`. An internal nginx TLS proxy then listens on `0.0.0.0:3773` and forwards traffic to T3 Code on `127.0.0.1:3774`. There is no HTTP fallback on port `3773/tcp`, and you must provide a trusted certificate matching the hostname you connect to; otherwise, keep the direct HTTP default.
+
+### Shared `/ssl` directory access
+
+The add-on mounts Home Assistant's `/ssl` directory read-only at all times, even when `SSL` is disabled. Because T3 Code, providers, and startup commands run as container `root`, all certificates and private keys in `/ssl` are readable by T3 Code and installed providers. Trusted SSH users (`t3`) can also read world-readable files in `/ssl`.
 
 ### Pairing log access
 
@@ -40,13 +46,33 @@ The add-on runs inside a Home Assistant container without systemd. T3 Code repor
 4. Open the **Log** tab and find the line starting with `Pair within five minutes. This link grants full access:`.
 5. Open that link in your browser within five minutes to pair your client.
 
-The pairing helper prefers the Tailscale Serve HTTPS origin when ready, then falls back to `http://<hostname>:<mapped-port>` when `LAN access` is enabled and port `3773/tcp` is mapped. It never advertises loopback, disabled port mappings, or container addresses. If no direct route exists, startup logs `No direct network route. No T3 pairing link issued.`
+The pairing helper prefers the Tailscale Serve HTTPS origin when ready, then falls back to `https://<hostname>:<mapped-port>` (when `SSL` is enabled) or `http://<hostname>:<mapped-port>` when `LAN access` is enabled and port `3773/tcp` is mapped. Set `Pairing hostname` to override the LAN pairing host; otherwise the helper uses the Home Assistant hostname automatically. It never advertises loopback, disabled port mappings, or container addresses. If no direct route exists, startup logs `No direct network route. No T3 pairing link issued.`
 
 ## Configuration
 
 ### `LAN access` (`lan_access`, default `true`)
 
-Exposes the T3 Code web UI over HTTP on `0.0.0.0:3773`. Set to `false` to bind only to `127.0.0.1:3773` for Tailscale Serve HTTPS or T3 Connect access.
+Exposes the T3 Code web UI on `0.0.0.0:3773` over plain HTTP by default, or over HTTPS via nginx (proxying T3 Code on `127.0.0.1:3774`) when `SSL` is also `true`. Set to `false` to bind T3 Code to `127.0.0.1:3773` for Tailscale Serve HTTPS or T3 Connect access.
+
+### `SSL` (`ssl`, default `false`)
+
+Enables HTTPS on `0.0.0.0:3773` through an internal nginx TLS proxy that forwards to T3 Code on `127.0.0.1:3774` when `LAN access` is also `true`.
+
+- There is no HTTP fallback on port `3773/tcp`. Provide a trusted certificate matching your hostname, or keep the direct HTTP default (`ssl: false`). Tailscale Serve HTTPS remains preferred.
+- Has no effect when `LAN access` is `false`.
+- Restart the add-on after certificate renewal so nginx loads the new files from `/ssl`.
+
+### `Certificate file` (`certfile`, default `"fullchain.pem"`)
+
+Plain filename under `/ssl` (no path separators or subdirectories) for the TLS certificate chain used when `SSL` and `LAN access` are `true`.
+
+### `Private key file` (`keyfile`, default `"privkey.pem"`)
+
+Plain filename under `/ssl` (no path separators or subdirectories) for the TLS private key used when `SSL` and `LAN access` are `true`.
+
+### `Pairing hostname` (`pairing_hostname`, default `""`)
+
+Optional hostname override for the LAN pairing link printed in the **Log** tab (for example, `homeassistant.iot`). Leave blank to detect the Home Assistant hostname automatically. This setting overrides only the LAN pairing host; **Open Web UI** uses Home Assistant's `[PROTO:ssl]://[HOST]:[PORT:3773]` template with the dashboard host.
 
 ### `T3 Connect email` (`t3_connect_email`, default `""`)
 
@@ -59,7 +85,7 @@ Requests a T3 Connect relay link on startup when the server is not already linke
 
 ### `Tailscale mode` (`tailscale`, default `disabled`)
 
-Runs an isolated userspace Tailscale node (`--tun=userspace-networking`, without TUN or host networking) and publishes `http://127.0.0.1:3773` over Tailscale Serve HTTPS. Funnel is not enabled.
+Runs an isolated userspace Tailscale node (`--tun=userspace-networking`, without TUN or host networking) and publishes T3 Code over Tailscale Serve HTTPS (proxying `http://127.0.0.1:3773`, or `http://127.0.0.1:3774` when `SSL` and `LAN access` are enabled). Funnel is not enabled.
 
 - `disabled`: Does not start `tailscaled` or `tailscale-serve`.
 - `persistent`: Stores node state in `/data/tailscale/tailscaled.state` and reuses the enrolled identity across restarts.
@@ -83,7 +109,7 @@ Enables SSH for user `t3` on port `22223/tcp` when set to one valid single-line 
 - Private keys, multiple lines, and key options are rejected and leave SSH stopped without blocking T3 Code.
 - Root login, password authentication, keyboard-interactive authentication, and port forwarding are disabled.
 - The SSH host key persists at `/data/ssh/host_ed25519`.
-- SSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers or Supervisor token. SSH can read configuration files that allow other users to read them.
+- SSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers or Supervisor token. SSH can read files under `/homeassistant` and `/ssl` that allow other users to read them.
 - Clearing `SSH authorized key` and restarting stops SSH access.
 
 ### `APT packages` (`packages`, default `[]`)
@@ -102,14 +128,14 @@ Literal `name` and `value` pairs exported to T3 Code, providers, and T3 terminal
 
 | Port | Default host port | Description |
 | --- | --- | --- |
-| `3773/tcp` | `3773` | T3 Code web UI (HTTP) |
+| `3773/tcp` | `3773` | T3 Code web UI (HTTP or HTTPS) |
 | `22223/tcp` | `22223` | SSH server (requires `SSH authorized key`) |
 
-Change host port mappings in the **Network** tab and restart the add-on. **Open Web UI** and the LAN pairing link use the mapped host port for `3773/tcp`.
+Change host port mappings in the **Network** tab and restart the add-on. **Open Web UI** (`[PROTO:ssl]://[HOST]:[PORT:3773]`) uses the Home Assistant dashboard host and mapped host port for `3773/tcp`; `Pairing hostname` overrides only the LAN pairing link host.
 
 ## Independent server and provider upgrades
 
-Home Assistant manages the add-on container image (`1.0.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
+Home Assistant manages the add-on container image (`1.1.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
 
 - **T3 server upgrades:** T3 Code manages its own server updates inside `/data/t3/runtime/versions/`. Updating or recreating the add-on container keeps the active T3 runtime version instead of reverting to the image seed.
 - **Provider installations:** Install provider CLIs from a T3 terminal. Global npm packages install into `/data/home/.npm-global` and persist across container replacements:

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 
-const base = 'http://127.0.0.1:3773';
+const base = 'https://smoke.invalid:3773';
 const token = readFileSync(0, 'utf8').trim().split('#token=').at(-1);
 const exchange = await fetch(`${base}/oauth/token`, {
   method: 'POST',
@@ -21,7 +21,7 @@ const ticket = await fetch(`${base}/api/auth/websocket-ticket`, {
   method: 'POST', headers: {Authorization: `Bearer ${auth.access_token}`},
 });
 assert.equal(ticket.status, 200);
-const ws = new WebSocket(`ws://127.0.0.1:3773/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent((await ticket.json()).ticket)}`);
+const ws = new WebSocket(`wss://smoke.invalid:3773/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent((await ticket.json()).ticket)}`);
 await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
 function sanitize(message = '') {
   return String(message).split('\n')[0].replace(/\S{24,}/g, '[redacted]');

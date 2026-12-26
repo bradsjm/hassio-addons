@@ -3,7 +3,7 @@
 set -eu
 # Stop waiting without affecting the server.
 deadline=$((SECONDS + 180))
-until [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3773/) == 200 ]]; do
+until [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$(</run/t3-port)"/) == 200 ]]; do
   if (( SECONDS >= deadline )); then
     echo 'T3 Code did not become ready. No pairing link issued.' >&2
     exit 0
@@ -18,11 +18,21 @@ fi
 # Resolve LAN first so interactive enrollment delays only Tailscale-only pairing.
 origin=''
 if jq -e '.lan_access' /data/options.json >/dev/null &&
-     host=$(bashio::info.hostname) && port=$(bashio::app.port 3773) &&
+     host=$(jq -r '.pairing_hostname // empty' /data/options.json) &&
+     { [[ -n $host ]] || host=$(bashio::info.hostname); } && port=$(bashio::app.port 3773) &&
      [[ $host =~ ^[[:alnum:]][[:alnum:].-]*$ && $host != null && $host != localhost && $host != 127.* &&
         $port =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)); then
-  [[ $host == *.* ]] || host+=.local
-  origin="http://$host:$port"
+  if ! jq -e '.pairing_hostname | strings | length > 0' /data/options.json >/dev/null; then
+    [[ $host == *.* ]] || host+=.local
+  fi
+  if [[ $(</run/t3-port) == 3774 ]]; then
+    # Check the local listener. Clients verify trust and the advertised hostname.
+    if curl -kfsS --retry 5 --retry-connrefused --retry-delay 1 --max-time 5 https://127.0.0.1:3773/ -o /dev/null; then
+      origin="https://$host:$port"
+    fi
+  else
+    origin="http://$host:$port"
+  fi
 fi
 if jq -e '(.tailscale // "disabled") != "disabled"' /data/options.json >/dev/null; then
   deadline=$((SECONDS+360))

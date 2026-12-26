@@ -10,9 +10,10 @@ if (( $# > 2 )) || [[ -n $mode && $mode != --upgrade ]]; then
 fi
 data=$(docker volume create)
 container=''
+ssl=$(docker volume create)
 cleanup() {
   if [[ -n $container ]]; then docker rm -f "$container" >/dev/null; fi
-  docker volume rm "$data" >/dev/null
+  docker volume rm "$data" "$ssl" >/dev/null
 }
 trap cleanup EXIT
 fixture() {
@@ -22,13 +23,13 @@ inside() { docker exec -i "$container" "$@"; }
 agent() { inside /usr/local/bin/t3-user "$@"; }
 start() {
   container=$(docker run -d --cpus=1 --memory=3g --tmpfs /homeassistant:uid=0,mode=755 \
-    -v "$data:/data" -p 127.0.0.1::3773 "$image")
+    --add-host smoke.invalid:127.0.0.1 -v "$ssl:/ssl:ro" -v "$data:/data" -p 127.0.0.1::3773 "$image")
   for _ in {1..180}; do
     if [[ $(docker inspect -f '{{.State.Running}}' "$container") != true ]]; then
       docker inspect -f 'Container stopped: exit {{.State.ExitCode}}' "$container" >&2
       exit 1
     fi
-    if inside test -e /data/t3/.project-added && inside curl -fs http://localhost:3773/ -o /dev/null; then return; fi
+    if inside test -e /data/t3/.project-added && inside curl -fs "${probe[@]}" -o /dev/null; then return; fi
     sleep 1
   done
   echo 'T3 did not become ready.' >&2
@@ -49,63 +50,17 @@ pair() {
     function bashio::info.hostname(){ echo smoke; }
     function bashio::app.port(){ echo "$PORT"; }
     source /etc/s6-overlay/s6-rc.d/t3code-pairing/run')
-  [[ $link == *"http://smoke.local:$port/pair#token="* ]]
+  [[ $link == *"$origin:$port/pair#token="* ]]
 }
-fixture <<'SETUP'
-mkdir -p /data/t3/runtime/versions/.seed.interrupted
-jq -n '{lan_access:true, env_vars:[{name:"TEST_LITERAL",value:"first\n$HOME\n"}], init_commands:["echo first >order", "false", "echo last >>order"]}' >/data/options.json
-SETUP
-if [[ $mode == --upgrade ]]; then
-  fixture <<'SEED'
-case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=aarch64 ;; esac
-download-t3code.sh 0.1.17 "$arch" /data/t3/runtime/versions
-SEED
-fi
-start
-original=$(project)
-[[ -n $original && $original != *$'\n'* ]]
-pair
-if [[ $mode == --upgrade ]]; then
-  agent t3 --version | grep -Fx 't3 v0.1.17'
-  docker cp upgrade.mjs "$container:/tmp/upgrade.mjs"
-  printf '%s' "$link" | agent timeout 180 node /tmp/upgrade.mjs
-  for _ in {1..120}; do
-    if inside jq -e '.activeVersion=="0.1.18" and .pending==null' /data/t3/runtime/service-state.json >/dev/null; then break; fi
-    sleep 1
-  done
-  inside jq -e '.activeVersion=="0.1.18" and .pending==null' /data/t3/runtime/service-state.json
-  agent t3 --version | grep -Fx 't3 v0.1.18'
-  agent npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
-  agent npm install -g @opencode/cli@2.6.6
-  agent pi --version | grep -Fx '1.11.0'
-  agent opencode --version | grep -Fx 'opencode v2.6.6'
-  pair
-  printf '%s' "$link" | agent timeout 360 node /tmp/upgrade.mjs providers
-  pi_version=$(agent pi --version)
-  opencode_version=$(agent opencode --version)
-  stop
-  start
-  [[ $(project) == "$original" ]]
-  agent t3 --version | grep -Fx 't3 v0.1.18'
-  agent pi --version | grep -Fx "$pi_version"
-  agent opencode --version | grep -Fx "$opencode_version"
-  exit 0
-fi
-agent bash -eu <<'CHECK'
-[[ $EUID == 0 && $PWD == /homeassistant && $TEST_LITERAL == $'first\n$HOME\n' ]]
-[[ $(<order) == $'first\nlast' ]]
-for tool in rg fd ha docker mosquitto_pub uv python yq jq gh git websocat ssh tailscale; do command -v "$tool"; done
-ha core check --help >/dev/null
-printf 'a: {b: 2}\n' | yq -o json '.a' | jq -e '.b==2'
-python -c 'import yaml, requests, jinja2'
-[[ $(sqlite3 :memory: 'SELECT 1') == 1 ]]
-printf '#!/bin/bash\ntrue\n' | shellcheck -
-CHECK
-printf '%s' "${link##*#token=}" | docker run --rm -i --network host --entrypoint curl "$image" -fsS \
-  --data-urlencode subject_token@- -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap&requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
-  "http://127.0.0.1:$port/oauth/token" | jq -e '.access_token|length>0'
 # Use the real service scripts without enrolling an account.
-inside bash -eu <<'ROUTES'
+check_routes() {
+  inside bash -eu -s "$1" <<'ROUTES'
+[[ $(</run/t3-port) == "$1" ]]
+target=http://127.0.0.1:$1
+curl() {
+  [[ ${!#} == "$target/" ]] || exit 1
+  command curl "$@"
+}
 services=/etc/s6-overlay/s6-rc.d
 echo '{"t3_connect_email":"test@example.invalid","tailscale":"ephemeral","tailscale_auth_key":"dummy"}' >/data/options.json
 function /usr/bin/timeout() {
@@ -147,7 +102,7 @@ function /usr/local/bin/tailscale() {
   case $2 in
     status) echo '{"BackendState":"NeedsLogin","Self":{"DNSName":"smoke.invalid."}}' ;;
     up) [[ $3 == --auth-key=file:/run/t3-tailscale/key && $(</run/t3-tailscale/key) == dummy ]] ;;
-    serve) [[ $3 == --bg && $4 == http://127.0.0.1:3773 ]] ;;
+    serve) [[ $3 == --bg && $4 == "$target" ]] ;;
     *) exit 1 ;;
   esac
 }
@@ -163,6 +118,95 @@ SECONDS=0
 pairing=$(source "$services/t3code-pairing/run")
 [[ $pairing == *"https://smoke.invalid/pair#token="* ]]
 ROUTES
+}
+fixture <<'SETUP'
+mkdir -p /data/t3/runtime/versions/.seed.interrupted
+jq -n '{lan_access:true, env_vars:[{name:"TEST_LITERAL",value:"first\n$HOME\n"}], init_commands:["echo first >order", "false", "echo last >>order"]}' >/data/options.json
+SETUP
+if [[ $mode == --upgrade ]]; then
+  docker run --rm -i -v "$ssl:/ssl" --entrypoint bash "$image" -eu <<'CERT'
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=smoke.invalid \
+  -addext subjectAltName=DNS:smoke.invalid -keyout /ssl/privkey.pem -out /ssl/fullchain.pem
+CERT
+  # Never serve HTTP instead of rejecting a missing, invalid or mismatched key.
+  docker run --rm --tmpfs /data --tmpfs /homeassistant -v "$ssl:/ssl" --entrypoint bash "$image" -eu -c '
+    openssl genpkey -algorithm ED25519 -out /ssl/wrong.pem
+    init=/etc/s6-overlay/s6-rc.d/init-t3code/run
+    reject() {
+      jq -n --arg cert "$1" --arg key "$2" "{ssl:true,lan_access:true,certfile:\$cert,keyfile:\$key}" >/data/options.json
+      if bash "$init" 2>/dev/null; then exit 1; fi
+    }
+    reject fullchain.pem missing.pem
+    reject fullchain.pem wrong.pem
+    for name in fullchain.pem privkey.pem; do
+      cp "/ssl/$name" "/$name"
+      ln -s "/$name" "/ssl/link-$name"
+    done
+    for prefix in ../ link-; do
+      reject "${prefix}fullchain.pem" privkey.pem
+      reject fullchain.pem "${prefix}privkey.pem"
+    done
+  '
+  origin=https://smoke.invalid
+  probe=(--cacert /ssl/fullchain.pem "$origin:3773/")
+  fixture <<'SEED'
+jq -n '{lan_access:true,ssl:true,certfile:"fullchain.pem",keyfile:"privkey.pem",pairing_hostname:"smoke.invalid"}' >/data/options.json
+case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=aarch64 ;; esac
+download-t3code.sh 0.1.17 "$arch" /data/t3/runtime/versions
+SEED
+else
+  origin=http://smoke.local
+  probe=(http://localhost:3773/)
+fi
+start
+original=$(project)
+[[ -n $original && $original != *$'\n'* ]]
+pair
+if [[ $mode == --upgrade ]]; then
+  inside bash -ec '! curl -fs http://localhost:3773/ -o /dev/null'
+  inside bash -ec '! curl -fs "http://$(hostname -i):3774/" -o /dev/null'
+  docker run --rm --network host -v "$ssl:/ssl:ro" --entrypoint curl "$image" -fsS \
+    --cacert /ssl/fullchain.pem --resolve "smoke.invalid:$port:127.0.0.1" "$origin:$port/" -o /dev/null
+  agent t3 --version | grep -Fx 't3 v0.1.17'
+  docker cp upgrade.mjs "$container:/tmp/upgrade.mjs"
+  printf '%s' "$link" | agent env NODE_EXTRA_CA_CERTS=/ssl/fullchain.pem timeout 180 node /tmp/upgrade.mjs
+  for _ in {1..120}; do
+    if inside jq -e '.activeVersion=="0.1.18" and .pending==null' /data/t3/runtime/service-state.json >/dev/null; then break; fi
+    sleep 1
+  done
+  inside jq -e '.activeVersion=="0.1.18" and .pending==null' /data/t3/runtime/service-state.json
+  agent t3 --version | grep -Fx 't3 v0.1.18'
+  agent npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
+  agent npm install -g @opencode/cli@2.6.6
+  agent pi --version | grep -Fx '1.11.0'
+  agent opencode --version | grep -Fx 'opencode v2.6.6'
+  pair
+  printf '%s' "$link" | agent env NODE_EXTRA_CA_CERTS=/ssl/fullchain.pem timeout 360 node /tmp/upgrade.mjs providers
+  pi_version=$(agent pi --version)
+  opencode_version=$(agent opencode --version)
+  stop
+  start
+  [[ $(project) == "$original" ]]
+  agent t3 --version | grep -Fx 't3 v0.1.18'
+  agent pi --version | grep -Fx "$pi_version"
+  agent opencode --version | grep -Fx "$opencode_version"
+  check_routes 3774
+  exit 0
+fi
+agent bash -eu <<'CHECK'
+[[ $EUID == 0 && $PWD == /homeassistant && $TEST_LITERAL == $'first\n$HOME\n' ]]
+[[ $(<order) == $'first\nlast' ]]
+for tool in rg fd ha docker mosquitto_pub uv python yq jq gh git websocat ssh tailscale; do command -v "$tool"; done
+ha core check --help >/dev/null
+printf 'a: {b: 2}\n' | yq -o json '.a' | jq -e '.b==2'
+python -c 'import yaml, requests, jinja2'
+[[ $(sqlite3 :memory: 'SELECT 1') == 1 ]]
+printf '#!/bin/bash\ntrue\n' | shellcheck -
+CHECK
+printf '%s' "${link##*#token=}" | docker run --rm -i --network host --entrypoint curl "$image" -fsS \
+  --data-urlencode subject_token@- -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap&requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
+  "http://127.0.0.1:$port/oauth/token" | jq -e '.access_token|length>0'
+check_routes 3773
 inside test ! -S /run/docker.sock
 inside bash -ec '! pgrep -x tailscaled && ! pgrep -x sshd'
 stop
@@ -175,7 +219,7 @@ for key in first second invalid blank; do
   fixture -c '
     key=""
     case $1 in first|second) key=$(<"/data/$1.pub");; invalid) key=invalid;; esac
-    jq -n --arg key "$key" "{lan_access:false, ssh_authorized_key:\$key}" >/data/options.json
+    jq -n --arg key "$key" "{lan_access:false, ssl:true, ssh_authorized_key:\$key}" >/data/options.json
   ' -- "$key"
   start
   inside bash -ec '! curl -fs --noproxy "*" --max-time 3 "http://$(hostname -i):3773/" -o /dev/null'

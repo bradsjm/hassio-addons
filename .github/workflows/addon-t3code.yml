@@ -21,7 +21,7 @@ env:
   ARCHITECTURES: '["amd64", "aarch64"]'
   IMAGE_NAME: addon-t3code
   REGISTRY_PREFIX: docker.io/bradsjm
-  VERSION: 1.0.0
+  VERSION: 1.1.0
 
 jobs:
   prepare:

@@ -17,7 +17,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash bash-completion bc bsdextrautils bzip2 ca-certificates coreutils curl diffutils dnsutils dos2unix \
     fd-find file findutils gawk gettext-base git grep gzip iproute2 iputils-ping jq less libstdc++6 lsof \
-    mosquitto-clients nano netcat-openbsd openssh-client openssh-server openssl patch procps python-is-python3 \
+    mosquitto-clients nano netcat-openbsd nginx openssh-client openssh-server openssl patch procps python-is-python3 \
     python3 python3-pip python3-venv python3-yaml python3-requests python3-jinja2 ripgrep rsync sed shellcheck \
     sqlite3 tar time tmux tree unzip util-linux wget xmlstarlet xz-utils yamllint zip zstd \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
