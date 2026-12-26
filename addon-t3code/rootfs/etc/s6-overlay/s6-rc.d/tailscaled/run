@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run an isolated userspace node with private control socket.
+set -eu
+umask 077
+case $(jq -r .tailscale /data/options.json) in
+  persistent)
+    # Retain registration and certificates across replacements.
+    dir=/data/tailscale
+    state=$dir/tailscaled.state ;;
+  ephemeral)
+    # Keep even auxiliary files off persistent storage.
+    dir=/run/t3-tailscale
+    state=mem: ;;
+  *) exit 0 ;;
+esac
+mkdir -p "$dir" /run/t3-tailscale
+exec /usr/local/bin/tailscaled --tun=userspace-networking --socket=/run/t3-tailscale/socket --state="$state" --statedir="$dir"

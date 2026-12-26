@@ -1,0 +1,43 @@
+#!/bin/bash
+# Enroll the private node and expose only the T3 server over HTTPS.
+set -euo pipefail
+umask 077
+# Tailscale's control socket and temporary key are root-only.
+readonly dir=/run/t3-tailscale
+# Skip disabled installations without contacting the daemon.
+mode=$(jq -r '.tailscale // "disabled"' /data/options.json)
+[[ $mode != disabled ]] || exit 0
+# Use only the private daemon.
+ts() {
+  /usr/local/bin/tailscale --socket="$dir/socket" "$@"
+}
+# Allow an existing node to reconnect before attempting enrollment.
+deadline=$((SECONDS+30))
+until [[ -S $dir/socket ]]; do
+  if (( SECONDS >= deadline )); then echo 'Tailscale daemon unavailable.' >&2; exit 1; fi
+  sleep 1
+done
+if ! ts status --json 2>/dev/null | jq -e '.BackendState=="Running"' >/dev/null; then
+  trap 'rm -f "$dir/key"' EXIT
+  jq -jr '.tailscale_auth_key // empty' /data/options.json > "$dir/key"
+  if [[ -s $dir/key ]]; then
+    if ! ts up --auth-key="file:$dir/key" --timeout=60s >/dev/null 2>&1; then
+      echo 'Tailscale login failed. Check key expiry and connectivity.' >&2
+      exit 1
+    fi
+  elif [[ $mode == ephemeral ]]; then
+    echo 'Ephemeral Tailscale requires a reusable ephemeral key.' >&2
+    exit 1
+  else
+    echo 'Waiting for Tailscale login.'
+    ts up --timeout=5m
+  fi
+  rm -f "$dir/key"
+fi
+if ! ts serve --bg http://127.0.0.1:3773; then
+  echo 'Tailscale Serve failed. Check HTTPS availability.' >&2
+  exit 1
+fi
+# Publish a complete HTTPS origin for the pairing helper.
+ts status --json | jq -er '.Self.DNSName | strings | rtrimstr(".") | select(length>0) | "https://" + .' > "$dir/origin"
+mv "$dir/origin" /run/t3-serve-url
