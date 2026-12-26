@@ -21,7 +21,7 @@ fixture() {
 inside() { docker exec -i "$container" "$@"; }
 agent() { inside /usr/local/bin/t3-user "$@"; }
 start() {
-  container=$(docker run -d --cpus=1 --memory=3g --tmpfs /homeassistant:uid=1000,mode=755 \
+  container=$(docker run -d --cpus=1 --memory=3g --tmpfs /homeassistant:uid=0,mode=755 \
     -v "$data:/data" -p 127.0.0.1::3773 "$image")
   for _ in {1..180}; do
     if [[ $(docker inspect -f '{{.State.Running}}' "$container") != true ]]; then
@@ -52,15 +52,13 @@ pair() {
   [[ $link == *"http://smoke.local:$port/pair#token="* ]]
 }
 fixture <<'SETUP'
-install -d -o t3 -g t3 /data/t3
-runuser -u t3 -- mkdir -p /data/t3/runtime/versions/.seed.interrupted
+mkdir -p /data/t3/runtime/versions/.seed.interrupted
 jq -n '{lan_access:true, env_vars:[{name:"TEST_LITERAL",value:"first\n$HOME\n"}], init_commands:["echo first >order", "false", "echo last >>order"]}' >/data/options.json
 SETUP
 if [[ $mode == --upgrade ]]; then
   fixture <<'SEED'
 case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=aarch64 ;; esac
 download-t3code.sh 0.1.17 "$arch" /data/t3/runtime/versions
-chown -R t3:t3 /data/t3
 SEED
 fi
 start
@@ -94,7 +92,7 @@ if [[ $mode == --upgrade ]]; then
   exit 0
 fi
 agent bash -eu <<'CHECK'
-[[ $EUID != 0 && $PWD == /homeassistant && $TEST_LITERAL == $'first\n$HOME\n' ]]
+[[ $EUID == 0 && $PWD == /homeassistant && $TEST_LITERAL == $'first\n$HOME\n' ]]
 [[ $(<order) == $'first\nlast' ]]
 for tool in rg fd ha docker mosquitto_pub uv python yq jq gh git websocat ssh tailscale; do command -v "$tool"; done
 ha core check --help >/dev/null
@@ -184,7 +182,11 @@ for key in first second invalid blank; do
   if [[ $key == first || $key == second ]]; then
     ssh_opts=(-p 22223 -o BatchMode=yes -o UserKnownHostsFile=/data/known_hosts)
     inside ssh "${ssh_opts[@]}" -o StrictHostKeyChecking=accept-new -i "/data/$key" t3@localhost \
-      'test "$PWD" = /homeassistant && test "$(npm prefix -g)" = /data/home/.npm-global'
+      'test "$PWD" = /homeassistant && test "$(id -un)" = t3 && test "$HOME" = /data/ssh-home &&
+       test -z "${SUPERVISOR_TOKEN:-}" && test -z "${T3CODE_HOME:-}" &&
+       test ! -r /data/options.json && test ! -r /run/t3-environment &&
+       test ! -x /data/t3 && test ! -x /data/home && test ! -w /homeassistant &&
+       touch "$HOME/ssh-test"'
     if [[ $key == second ]] && inside ssh "${ssh_opts[@]}" -i /data/first t3@localhost true; then exit 1; fi
   else
     inside bash -ec '! pgrep -x sshd'
@@ -197,22 +199,19 @@ docker run --rm --network none --tmpfs /data --tmpfs /homeassistant --entrypoint
 chmod 755 /homeassistant
 init=/etc/s6-overlay/s6-rc.d/init-t3code/run
 echo "{}" >/data/options.json
+install -d -o t3 /data/home
 if bash "$init"; then exit 1; fi
-test "$(stat -c%u /homeassistant)" = 0
-chown 1021 /homeassistant
+rmdir /data/home
+install -m 644 /dev/null /homeassistant/configuration.yaml
 bash "$init"
 echo "{\"packages\":[\"invalid package\"]}" >/data/options.json
 function apt-get(){ return 0; }
 export -f apt-get
 bash "$init"
-t3-user touch test
-t3-user mkdir -p /data/t3/runtime /data/home/.local
-t3-user touch /data/t3/runtime/saved /data/home/.local/saved
-t3-user ln -s /homeassistant/test /data/t3/link
-chown 1022 /homeassistant
-bash "$init"
-t3-user touch /data/t3/runtime/saved /data/home/.local/saved
-test "$(stat -c%u /homeassistant/test)" = 1021
+t3-user bash -ec "echo test >>configuration.yaml; touch test; mv test renamed; rm renamed"
+grep -Fx test /homeassistant/configuration.yaml
+test "$(stat -c%u:%a /homeassistant)" = 0:755
+test "$(stat -c%u:%a /homeassistant/configuration.yaml)" = 0:644
 t3-user ha core check --help >/dev/null
 python3 -c "import socketserver,http.server,os
 class Handler(http.server.BaseHTTPRequestHandler):

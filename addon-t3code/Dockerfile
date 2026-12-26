@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     sqlite3 tar time tmux tree unzip util-linux wget xmlstarlet xz-utils yamllint zip zstd \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
-    && useradd --create-home --home-dir /data/home --shell /bin/bash t3
+    && useradd --no-create-home --home-dir /data/ssh-home --shell /bin/bash t3
 
 COPY --from=relay /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node

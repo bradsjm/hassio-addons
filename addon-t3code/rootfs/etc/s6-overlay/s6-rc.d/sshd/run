@@ -10,6 +10,10 @@ if ! jq -er '.ssh_authorized_key | select(test("^(ssh-ed25519|ssh-rsa|ecdsa-sha2
   exit 0
 fi
 chmod 644 /run/t3-authorized-key
+# Isolate SSH sessions from T3 executables, credentials and add-on options.
+[[ ! -L /data/ssh-home ]] || exit 1
+install -d -m 700 -o t3 -g t3 /data/ssh-home
+chmod 600 /data/options.json
 install -d -m 755 /run/sshd
 install -d -m 700 /data/ssh
 if [[ ! -e /data/ssh/host_ed25519 ]]; then

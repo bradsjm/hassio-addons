@@ -1,7 +1,8 @@
 #!/bin/bash
-# Start SSH sessions with the same environment and workspace as agents.
+# Start non-root SSH sessions without loading the private T3 environment.
 set -eu
+cd /homeassistant
 if [[ -n ${SSH_ORIGINAL_COMMAND:-} ]]; then
-  exec /usr/local/bin/t3-user /bin/bash -c "$SSH_ORIGINAL_COMMAND"
+  exec /bin/bash -c "$SSH_ORIGINAL_COMMAND"
 fi
-exec /usr/local/bin/t3-user /bin/bash -i
+exec /bin/bash -i

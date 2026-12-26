@@ -1,9 +1,7 @@
 #!/bin/bash
-# Drop privileges before loading the agent environment or running user code.
+# Run the server and trusted commands with the private container-root environment.
 set -eu
-if (( EUID == 0 )); then
-  exec /usr/bin/setpriv --reuid=t3 --regid=t3 --init-groups --no-new-privs /usr/local/bin/t3-user "$@"
-fi
+(( EUID == 0 )) || exit 1
 cd /homeassistant
 # shellcheck disable=SC1091
 source /run/t3-environment

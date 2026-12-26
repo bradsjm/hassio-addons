@@ -13,16 +13,16 @@ configuration:
     description: Pre-authentication key for unattended Tailscale login. Required as a reusable ephemeral key in ephemeral mode; leave blank in persistent mode to use the login link in the add-on log.
   ssh_authorized_key:
     name: SSH authorized key
-    description: Single-line OpenSSH public key without key options to enable SSH for user t3 on port 22223. Leave blank to keep SSH disabled.
+    description: Single-line OpenSSH public key without key options to enable separate non-root SSH for user t3 on port 22223. Leave blank to keep SSH disabled.
   packages:
     name: APT packages
     description: Debian package names installed with apt on startup before Init commands run.
   init_commands:
     name: Init commands
-    description: Bash commands run in order as user t3 in /homeassistant on startup after APT packages install.
+    description: Bash commands run in order as container root in /homeassistant on startup after APT packages install.
   env_vars:
     name: Environment variables
-    description: Literal name and value pairs exported to T3 Code, providers, terminals, and SSH. Reserved add-on and Supervisor variables cannot be overridden.
+    description: Literal name and value pairs exported to T3 Code, providers, and T3 terminals (not SSH). Reserved add-on and Supervisor variables cannot be overridden.
 network:
   3773/tcp: T3 Code web UI (HTTP)
   22223/tcp: SSH server (requires SSH authorized key)

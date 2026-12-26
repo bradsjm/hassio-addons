@@ -1,8 +1,10 @@
 #!/bin/bash
 # Use the launcher's selected runtime, including upgrades independent of the image.
 set -euo pipefail
-if (( EUID == 0 )); then
-  exec /usr/local/bin/t3-user /usr/local/bin/t3 "$@"
+# Direct CLI calls need the same private paths as the launcher.
+(( EUID == 0 )) || exit 1
+if [[ -z ${T3CODE_HOME:-} ]]; then
+  source /run/t3-environment
 fi
 # Persistent selection and image fallback paths.
 readonly state=$T3CODE_HOME/runtime/service-state.json

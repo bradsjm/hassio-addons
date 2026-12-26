@@ -1,6 +1,6 @@
 # T3 Code Add-on
 
-T3 Code runs a coding server for Home Assistant configuration and scripts in `/homeassistant`. It runs as unprivileged user `t3` under s6-overlay and uses direct Web UI access (`http://[HOST]:[PORT:3773]`) without Ingress because T3 Code denies iframe framing.
+T3 Code runs a coding server for Home Assistant configuration and scripts in `/homeassistant`. It runs as container `root` under s6-overlay and uses direct Web UI access (`http://[HOST]:[PORT:3773]`) without Ingress because T3 Code denies iframe framing.
 
 ## Status
 
@@ -18,15 +18,15 @@ On startup, the add-on prints a one-time pairing link in the **Log** tab when a 
 
 ### Docker access
 
-The add-on declares `docker_api: true` and keeps **Protection Mode** on by default. Home Assistant Supervisor mounts `/run/docker.sock` only when **Protection Mode** is off. When the socket is present, the add-on grants user `t3` the socket's numeric group without modifying the socket.
+The add-on declares `docker_api: true` and keeps **Protection Mode** on by default. Home Assistant Supervisor mounts `/run/docker.sock` only when **Protection Mode** is off.
 
 **Warning:** Access to `/run/docker.sock` can grant root-equivalent control over the Home Assistant host, even when the socket is mounted read-only or accessed by a non-root user. Keep **Protection Mode** on unless you explicitly need Docker commands from T3 Code.
 
 If `/run/docker.sock` is absent or inaccessible, startup logs `Docker access unavailable. Continuing without Docker.` and continues normally. Docker is accessed only over `unix:///run/docker.sock` and is never exposed over TCP.
 
-### Non-root `/homeassistant` access
+### Container root and `/homeassistant` permissions
 
-The add-on never changes file ownership or permissions under `/homeassistant`. On startup, it matches a non-root `/homeassistant` owner UID or a writable mount group GID when available. If user `t3` cannot write to `/homeassistant`, startup stops with an error instead of switching to root.
+T3, providers, and startup commands run as container root so they can edit root-owned configuration files. Startup does not change permissions or ownership under `/homeassistant`. Keep Protection Mode and AppArmor enabled. Only use trusted providers and commands.
 
 ### Monitoring without systemd
 
@@ -54,7 +54,7 @@ Requests a T3 Connect relay link on startup when the server is not already linke
 
 - Restarts do not repeat approval requests once linked or while a request is pending.
 - Clearing `T3 Connect email` stops new requests without unlinking an existing connection.
-- To unlink an existing connection, run `t3 connect unlink` as `t3`, clear `T3 Connect email`, and restart the add-on.
+- To unlink an existing connection, run `t3 connect unlink` in a T3 terminal, clear `T3 Connect email`, and restart the add-on.
 - A T3 Connect relay failure does not block local LAN, Tailscale, or SSH access.
 
 ### `Tailscale mode` (`tailscale`, default `disabled`)
@@ -83,7 +83,7 @@ Enables SSH for user `t3` on port `22223/tcp` when set to one valid single-line 
 - Private keys, multiple lines, and key options are rejected and leave SSH stopped without blocking T3 Code.
 - Root login, password authentication, keyboard-interactive authentication, and port forwarding are disabled.
 - The SSH host key persists at `/data/ssh/host_ed25519`.
-- SSH sessions start in `/homeassistant` with the same environment and PATH as T3 Code agents.
+- SSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers or Supervisor token. SSH can read configuration files that allow other users to read them.
 - Clearing `SSH authorized key` and restarting stops SSH access.
 
 ### `APT packages` (`packages`, default `[]`)
@@ -92,11 +92,11 @@ Debian package names installed with `apt-get install --no-install-recommends` on
 
 ### `Init commands` (`init_commands`, default `[]`)
 
-Bash commands run in order as user `t3` in `/homeassistant` after `APT packages` install. Failed commands log by position without printing secrets and do not block startup.
+Bash commands run in order as container `root` in `/homeassistant` after `APT packages` install. Failed commands log by position without printing secrets and do not block startup.
 
 ### `Environment variables` (`env_vars`, default `[]`)
 
-Literal `name` and `value` pairs exported to T3 Code, providers, terminals, and SSH sessions. Reserved add-on and Supervisor variables (`HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `EDITOR`, `NPM_CONFIG_PREFIX`, `T3*`, `SUPERVISOR*`, `HASSIO*`, `DOCKER*`, `BASH*`, `LD_*`) cannot be overridden.
+Literal `name` and `value` pairs exported to T3 Code, providers, and T3 terminals (not SSH sessions). Reserved add-on and Supervisor variables (`HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `EDITOR`, `NPM_CONFIG_PREFIX`, `T3*`, `SUPERVISOR*`, `HASSIO*`, `DOCKER*`, `BASH*`, `LD_*`) cannot be overridden.
 
 ## Network ports
 
@@ -112,7 +112,7 @@ Change host port mappings in the **Network** tab and restart the add-on. **Open 
 Home Assistant manages the add-on container image (`1.0.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
 
 - **T3 server upgrades:** T3 Code manages its own server updates inside `/data/t3/runtime/versions/`. Updating or recreating the add-on container keeps the active T3 runtime version instead of reverting to the image seed.
-- **Provider installations:** Install provider CLIs as user `t3` from a T3 terminal or SSH session. Global npm packages install into `/data/home/.npm-global` and persist across container replacements:
+- **Provider installations:** Install provider CLIs from a T3 terminal. Global npm packages install into `/data/home/.npm-global` and persist across container replacements:
 
 ```bash
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
@@ -127,7 +127,7 @@ npm install -g @opencode/cli
 - Create a Home Assistant backup before major configuration changes.
 - Store credentials in `/homeassistant/secrets.yaml` and do not echo secrets in `Init commands`.
 - Do not overwrite existing workspace or provider instruction files.
-- Bundled CLI tools available to user `t3` include `ha`, `yq`, `jq`, `rg`, `fd`, `git`, `gh`, `python3` (`yaml`, `requests`, `jinja2`), `uv`, `node`, `npm`, `sqlite3`, `shellcheck`, `yamllint`, `mosquitto-clients`, `websocat`, `docker`, `cloudflared`, and `tailscale`.
+- Bundled CLI tools available in T3 terminals include `ha`, `yq`, `jq`, `rg`, `fd`, `git`, `gh`, `python3` (`yaml`, `requests`, `jinja2`), `uv`, `node`, `npm`, `sqlite3`, `shellcheck`, `yamllint`, `mosquitto-clients`, `websocat`, `docker`, `cloudflared`, and `tailscale`.
 
 ## Backups and recovery
 
@@ -136,14 +136,15 @@ npm install -g @opencode/cli
 The add-on uses `backup: cold`, which stops the add-on before backing up `/data`. Backups exclude caches (`home/.cache/*`, `home/.npm/*`, `t3/caches/*`) and preserve:
 
 - `/data/t3`: T3 runtime versions, `runtime/service-state.json`, database, and settings
-- `/data/home`: User home and installed provider CLIs (`/data/home/.npm-global`, `.local/bin`, `.opencode/bin`)
+- `/data/home`: T3 home and installed provider CLIs (`/data/home/.npm-global`, `.local/bin`, `.opencode/bin`)
 - `/data/ssh`: Persistent SSH host key
+- `/data/ssh-home`: Persistent home for the separate SSH account
 - `/data/tailscale`: Persistent Tailscale node state
 
 ### Recovery procedures
 
 - **Damaged T3 runtime state:** If the log shows `Invalid T3 runtime state. Restore a cold backup before restarting.` or `T3 launcher failed. Check runtime state and restore a cold backup if damaged.`, the add-on stops without resetting data or silently downgrading. Restore a Home Assistant cold backup of the add-on before restarting.
 - **Conflicting `service.env` override:** If the log shows `Remove the conflicting T3CODE_HOST override in service.env.` or `Remove the conflicting T3CODE_PORT override in service.env.`, remove `T3CODE_HOST` or `T3CODE_PORT` from `/data/t3/service.env` and restart.
-- **Expired or missing pairing link:** Restart the add-on to print a new 5-minute pairing link in the **Log** tab. Alternatively, run `t3 auth pairing create --ttl 5m --base-url <origin>` over SSH as user `t3`.
-- **Removing T3 Connect:** Run `t3 connect unlink` as user `t3`, clear `T3 Connect email` in **Configuration**, and restart.
-- **Unwritable `/homeassistant` mount:** If startup logs `User t3 cannot write to /homeassistant. Check mount ownership and permissions.`, fix host mount ownership or permissions. The add-on does not modify `/homeassistant` permissions.
+- **Expired or missing pairing link:** Restart the add-on to print a new 5-minute pairing link in the **Log** tab. Alternatively, run `t3 auth pairing create --ttl 5m --base-url <origin>` in an existing T3 terminal.
+- **Removing T3 Connect:** Run `t3 connect unlink` in a T3 terminal, clear `T3 Connect email` in **Configuration**, and restart.
+- **Older non-root builds:** Startup rejects non-root-owned runtime directories. Back up the old installation and start with fresh data.

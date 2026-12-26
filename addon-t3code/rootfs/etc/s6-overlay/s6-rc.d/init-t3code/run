@@ -8,46 +8,20 @@ if ! mountpoint -q /homeassistant || ! mountpoint -q /data || ! jq -e 'type=="ob
   exit 1
 fi
 
-# Use the numeric group on the mounted resource without modifying the resource.
-grant_group() {
-  # Reuse an existing group name when the numeric ID is already assigned.
-  local gid group
-  gid=$(stat -c %g "$1")
-  if ! group=$(getent group "$gid"); then
-    groupadd -g "$gid" "mount$gid"
-    group="mount$gid"
-  fi
-  usermod -aG "${group%%:*}" t3
-}
-
-# Use the configuration owner's non-root identity when possible.
-owner=$(stat -c %u /homeassistant)
-if (( owner != 0 && owner != $(id -u t3) )); then
-  usermod -u "$owner" t3
-elif (( owner == 0 && (8#$(stat -c %a /homeassistant) & 0070) == 0070 )); then
-  grant_group /homeassistant
-fi
-if [[ -S /run/docker.sock ]]; then
-  grant_group /run/docker.sock || echo 'Cannot assign the Docker socket group.' >&2
-fi
+# Never run executables from an earlier SSH-writable installation as root.
 for dir in /data/home /data/t3; do
-  [[ ! -L "$dir" ]] || exit 1
-  # Recover the previous owner from each restored tree, not the image account.
-  if [[ -d $dir ]]; then
-    # Only migrate files belonging to the former agent, never symlink targets.
-    previous=$(stat -c %u "$dir")
-    if (( previous != 0 && previous != $(id -u t3) )); then
-      find "$dir" -xdev -mindepth 1 -uid "$previous" -exec chown -h t3 {} +
-    fi
+  if [[ -L $dir || ( -e $dir && ! -O $dir ) ]]; then
+    echo 'T3 requires fresh root-owned state. Back up the previous installation before reinstalling.' >&2
+    exit 1
   fi
-  install -d -o t3 -g t3 -m 700 "$dir"
+  install -d -m 700 -o root -g root "$dir"
 done
-if ! setpriv --reuid=t3 --regid=t3 --init-groups test -w /homeassistant; then
-  echo 'User t3 cannot write to /homeassistant. Check mount ownership and permissions.' >&2
+if [[ ! -w /homeassistant ]]; then
+  echo 'Home Assistant configuration is not writable.' >&2
   exit 1
 fi
 
-# Write literal shell assignments for the non-root wrapper and SSH login.
+# Write literal shell assignments for the root runtime only.
 apply_options() {
   # Read NUL-delimited entries to retain empty values and trailing newlines.
   local -a entries
@@ -64,7 +38,7 @@ apply_options() {
     printf 'export %s=%q\n' "$name" "${entries[index+1]}"
   done
   printf 'export SUPERVISOR_TOKEN=%q\n' "${SUPERVISOR_TOKEN:-}"
-  echo 'export HOME=/data/home USER=t3 LOGNAME=t3 T3CODE_HOME=/data/t3 NPM_CONFIG_PREFIX=/data/home/.npm-global'
+  echo 'export HOME=/data/home USER=root LOGNAME=root T3CODE_HOME=/data/t3 NPM_CONFIG_PREFIX=/data/home/.npm-global'
   echo 'export LANG=C.UTF-8 LC_ALL=C.UTF-8 SHELL=/bin/bash EDITOR=nano'
   echo 'export PATH=/usr/local/bin:/data/home/.local/bin:/data/home/.npm-global/bin:/data/home/.opencode/bin:/usr/bin:/bin'
   printf 'export T3CODE_IMAGE_VERSION=%q T3CODE_PORT=3773\n' "$T3CODE_IMAGE_VERSION"
@@ -97,7 +71,7 @@ install_packages() {
   done
 }
 
-# Run trusted commands as the agent, never as the initializer.
+# Run trusted administrator commands with the T3 environment.
 run_init_commands() {
   # Keep multiline commands intact.
   local -a commands
@@ -112,7 +86,7 @@ run_init_commands() {
 }
 
 install_packages
-install -m 640 -g t3 /dev/null /run/t3-environment
+install -m 600 -o root -g root /dev/null /run/t3-environment
 apply_options > /run/t3-environment
 /usr/local/bin/t3-user /bin/bash -ec 'mkdir -p "$HOME/.local/bin" "$NPM_CONFIG_PREFIX/bin"; test -w "$T3CODE_HOME"'
 if [[ ! -S /run/docker.sock ]] || ! /usr/local/bin/t3-user /usr/bin/timeout 5 /usr/local/bin/docker version >/dev/null 2>&1; then
