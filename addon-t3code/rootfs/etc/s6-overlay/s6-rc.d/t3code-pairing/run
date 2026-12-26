@@ -15,21 +15,24 @@ if [[ ! -e /data/t3/.project-added ]]; then
   /usr/local/bin/t3-user /usr/bin/touch /data/t3/.project-added
 fi
 
-# Wait briefly for an already enrolled node, not interactive enrollment.
-if jq -e '(.tailscale // "disabled") != "disabled"' /data/options.json >/dev/null; then
-  deadline=$((SECONDS+10))
-  while [[ ! -s /run/t3-serve-url ]] && (( SECONDS < deadline )); do sleep 1; done
-fi
-# Prefer the private HTTPS origin to a plain HTTP LAN link.
-if [[ -s /run/t3-serve-url ]]; then
-  origin=$(</run/t3-serve-url)
-elif jq -e '.lan_access' /data/options.json >/dev/null &&
+# Resolve LAN first so interactive enrollment delays only Tailscale-only pairing.
+origin=''
+if jq -e '.lan_access' /data/options.json >/dev/null &&
      host=$(bashio::info.hostname) && port=$(bashio::app.port 3773) &&
      [[ $host =~ ^[[:alnum:]][[:alnum:].-]*$ && $host != null && $host != localhost && $host != 127.* &&
         $port =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)); then
   [[ $host == *.* ]] || host+=.local
   origin="http://$host:$port"
-else
+fi
+if jq -e '(.tailscale // "disabled") != "disabled"' /data/options.json >/dev/null; then
+  deadline=$((SECONDS+360))
+  if [[ -n $origin ]]; then deadline=$((SECONDS+10)); fi
+  while [[ ! -s /run/t3-serve-url ]] && (( SECONDS < deadline )); do sleep 1; done
+fi
+# Prefer the private HTTPS origin to a plain HTTP LAN link.
+if [[ -s /run/t3-serve-url ]]; then
+  origin=$(</run/t3-serve-url)
+elif [[ -z $origin ]]; then
   echo 'No direct network route. No T3 pairing link issued.'
   exit 0
 fi

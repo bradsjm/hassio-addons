@@ -50,12 +50,16 @@ fetch() {
     echo "$3  $2" | sha256sum --check --strict -
 }
 cd /tmp
-# Pin the GitHub release digests for each architecture.
+# Pin the release digests for each architecture.
 if [[ $arch == arm64 ]]; then
+    # Verify the ARM64 Tailscale archive.
+    ts_sha=76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28
     ha_sha=3ab09aeb4d11b359759ce298133de509eeba7e8a02193256652c3e1d6934480f
     ws_sha=cdd6b0bee24c81c537cb9ef257b433625355e0bbe002235f8df1e70acbd2c1dd
     gh_sha=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 else
+    # Verify the AMD64 Tailscale archive.
+    ts_sha=c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7
     ha_sha=ab21ef90a4f3b1f3425a81f10555b87cb94aa6ddc00651924af02f82dd0898a6
     ws_sha=cd26f92cb507f620e2d54fe6e126f4dc191f3eee90f2b53bccf07eac0645ec84
     gh_sha=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
@@ -63,9 +67,9 @@ fi
 fetch "https://github.com/home-assistant/cli/releases/download/6.2.0/ha_${BUILD_ARCH}" ha "$ha_sha"
 fetch "https://github.com/vi/websocat/releases/download/v1.14.2/websocat.${cpu}-unknown-linux-musl" websocat "$ws_sha"
 fetch "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_${arch}.tar.gz" gh.tar.gz "$gh_sha"
-# Use the latest published stable Linux tarballs for both architectures.
+# Select the pinned Tailscale archive.
 ts="https://pkgs.tailscale.com/stable/tailscale_1.106.6_${arch}.tgz"
-fetch "$ts" ts.tgz "$(curl -fsSL --retry 3 "$ts.sha256")"
+fetch "$ts" ts.tgz "$ts_sha"
 install -m 755 ha websocat /usr/local/bin/
 tar -xzf gh.tar.gz --strip-components=2 -C /usr/local/bin "gh_2.108.0_linux_${arch}/bin/gh"
 tar -xzf ts.tgz --strip-components=1 -C /usr/local/bin "tailscale_1.106.6_${arch}/"{tailscale,tailscaled}

@@ -12,11 +12,18 @@ connect() {
 # Wait for the service before checking for an existing account.
 deadline=$((SECONDS+180))
 until curl -fsS --max-time 2 http://127.0.0.1:3773/ >/dev/null 2>&1; do
-  (( SECONDS < deadline )) || exit 1
+  if (( SECONDS >= deadline )); then
+    echo 'T3 Code did not become ready. No T3 Connect request issued.' >&2
+    exit 1
+  fi
   sleep 1
 done
 # Require a known unlinked state before requesting remote access.
-linked=$(connect status 2>/dev/null | jq -er '.linked | booleans | tostring')
+linked=$(connect status 2>/dev/null | jq -er 'if .revoked then "revoked" else .linked | booleans | tostring end')
+if [[ $linked == revoked ]]; then
+  echo 'T3 Connect access was revoked. Run t3 connect unlink and restart to request access again.' >&2
+  exit 0
+fi
 [[ $linked == false ]] || exit 0
 # The CLI reports an absent request as a specific error.
 if ! request=$(connect request status 2>&1); then
@@ -25,8 +32,8 @@ if ! request=$(connect request status 2>&1); then
 fi
 case $(jq -r '.status' <<< "$request" 2>/dev/null) in
   pending) ;;
-  approved) exit 0 ;;
-  absent|expired|denied|cancelled) request=$(connect --for "$email" 2>/dev/null) ;;
+  approved|linked) exit 0 ;;
+  absent|expired|rejected|failed|cancelled) request=$(connect --for "$email" 2>/dev/null) ;;
   *) echo 'Unknown T3 Connect request state.' >&2; exit 1 ;;
 esac
 # Show the confirmation code only.

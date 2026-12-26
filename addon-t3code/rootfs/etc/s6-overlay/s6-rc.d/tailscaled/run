@@ -14,4 +14,11 @@ case $(jq -r .tailscale /data/options.json) in
   *) exit 0 ;;
 esac
 mkdir -p "$dir" /run/t3-tailscale
+# Re-enroll and republish Serve when s6 replaces a failed daemon.
+if [[ -e /run/t3-tailscale/started ]]; then
+  rm -f /run/t3-serve-url /run/t3-tailscale/socket
+  /command/s6-svc -d -wD -T 5000 /run/service/tailscale-serve
+  /command/s6-svc -u /run/service/tailscale-serve
+fi
+touch /run/t3-tailscale/started
 exec /usr/local/bin/tailscaled --tun=userspace-networking --socket=/run/t3-tailscale/socket --state="$state" --statedir="$dir"

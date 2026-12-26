@@ -32,6 +32,14 @@ if [[ -S /run/docker.sock ]]; then
 fi
 for dir in /data/home /data/t3; do
   [[ ! -L "$dir" ]] || exit 1
+  # Recover the previous owner from each restored tree, not the image account.
+  if [[ -d $dir ]]; then
+    # Only migrate files belonging to the former agent, never symlink targets.
+    previous=$(stat -c %u "$dir")
+    if (( previous != 0 && previous != $(id -u t3) )); then
+      find "$dir" -xdev -mindepth 1 -uid "$previous" -exec chown -h t3 {} +
+    fi
+  fi
   install -d -o t3 -g t3 -m 700 "$dir"
 done
 if ! setpriv --reuid=t3 --regid=t3 --init-groups test -w /homeassistant; then

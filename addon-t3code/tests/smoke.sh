@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 image=${1:?Specify the local image}
 mode=${2:-}
+if (( $# > 2 )) || [[ -n $mode && $mode != --upgrade ]]; then
+  echo "Usage: $0 IMAGE [--upgrade]" >&2
+  exit 2
+fi
 data=$(docker volume create)
 container=''
 cleanup() {
@@ -102,6 +106,46 @@ CHECK
 printf '%s' "${link##*#token=}" | docker run --rm -i --network host --entrypoint curl "$image" -fsS \
   --data-urlencode subject_token@- -d 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange&subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap&requested_token_type=urn:ietf:params:oauth:token-type:access_token' \
   "http://127.0.0.1:$port/oauth/token" | jq -e '.access_token|length>0'
+# Use the real service scripts without enrolling an account.
+inside bash -eu <<'ROUTES'
+services=/etc/s6-overlay/s6-rc.d
+echo '{"t3_connect_email":"test@example.invalid","tailscale":"ephemeral","tailscale_auth_key":"dummy"}' >/data/options.json
+function /usr/bin/timeout() {
+  case $5 in
+    status) echo "{\"linked\":$linked}" ;;
+    request) echo "{\"status\":\"$status\",\"code\":\"TEST\"}" ;;
+    --for) touch /tmp/request; echo '{"code":"TEST"}' ;;
+    *) exit 1 ;;
+  esac
+}
+for status in pending approved linked rejected failed expired cancelled; do
+  linked=false
+  rm -f /tmp/request
+  (source "$services/t3code-connect/run")
+  case $status in
+    pending|approved|linked) test ! -e /tmp/request ;;
+    *) test -e /tmp/request ;;
+  esac
+done
+linked=true
+rm -f /tmp/request
+(source "$services/t3code-connect/run")
+test ! -e /tmp/request
+
+mkdir -m 700 /run/t3-tailscale
+python -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/t3-tailscale/socket")'
+function /usr/local/bin/tailscale() {
+  case $2 in
+    status) echo '{"BackendState":"NeedsLogin","Self":{"DNSName":"smoke.invalid."}}' ;;
+    up) [[ $3 == --auth-key=file:/run/t3-tailscale/key && $(</run/t3-tailscale/key) == dummy ]] ;;
+    serve) [[ $3 == --bg && $4 == http://127.0.0.1:3773 ]] ;;
+    *) exit 1 ;;
+  esac
+}
+(source "$services/tailscale-serve/run")
+test ! -e /run/t3-tailscale/key
+grep -Fx https://smoke.invalid /run/t3-serve-url
+ROUTES
 inside test ! -S /run/docker.sock
 inside bash -ec '! pgrep -x tailscaled && ! pgrep -x sshd'
 stop
@@ -143,6 +187,13 @@ function apt-get(){ return 0; }
 export -f apt-get
 bash "$init"
 t3-user touch test
+t3-user mkdir -p /data/t3/runtime /data/home/.local
+t3-user touch /data/t3/runtime/saved /data/home/.local/saved
+t3-user ln -s /homeassistant/test /data/t3/link
+chown 1022 /homeassistant
+bash "$init"
+t3-user touch /data/t3/runtime/saved /data/home/.local/saved
+test "$(stat -c%u /homeassistant/test)" = 1021
 t3-user ha core check --help >/dev/null
 python3 -c "import socketserver,http.server,os
 class Handler(http.server.BaseHTTPRequestHandler):

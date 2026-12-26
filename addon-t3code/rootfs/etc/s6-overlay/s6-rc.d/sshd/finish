@@ -1,1 +1,4 @@
-../t3code-pairing/finish
+#!/bin/bash
+# Leave disabled services down and let s6 restart crashed daemons.
+if [[ $1 == 0 ]]; then exit 125; fi
+exit 0
