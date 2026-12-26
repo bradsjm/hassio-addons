@@ -27,7 +27,10 @@ fi
 [[ $linked == false ]] || exit 0
 # The CLI reports an absent request as a specific error.
 if ! request=$(connect request status 2>&1); then
-  [[ $request == *'No T3 Connect request on this machine'* ]] || exit 1
+  if [[ $request != *'No T3 Connect request on this machine'* ]]; then
+    echo 'T3 Connect request status failed. Check network access and restart.' >&2
+    exit 1
+  fi
   request='{"status":"absent"}'
 fi
 case $(jq -r '.status' <<< "$request" 2>/dev/null) in

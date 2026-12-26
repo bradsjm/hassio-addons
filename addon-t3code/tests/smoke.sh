@@ -112,8 +112,10 @@ services=/etc/s6-overlay/s6-rc.d
 echo '{"t3_connect_email":"test@example.invalid","tailscale":"ephemeral","tailscale_auth_key":"dummy"}' >/data/options.json
 function /usr/bin/timeout() {
   case $5 in
-    status) echo "{\"linked\":$linked}" ;;
-    request) echo "{\"status\":\"$status\",\"code\":\"TEST\"}" ;;
+    status) echo "{\"linked\":$linked,\"revoked\":${revoked:-false}}" ;;
+    request)
+      if [[ $status == error ]]; then echo private-response >&2; return 1; fi
+      echo "{\"status\":\"$status\",\"code\":\"TEST\"}" ;;
     --for) touch /tmp/request; echo '{"code":"TEST"}' ;;
     *) exit 1 ;;
   esac
@@ -132,6 +134,15 @@ rm -f /tmp/request
 (source "$services/t3code-connect/run")
 test ! -e /tmp/request
 
+revoked=true
+notice=$(source "$services/t3code-connect/run" 2>&1)
+[[ $notice == *"access was revoked"* && ! -e /tmp/request ]]
+revoked=false
+linked=false
+status=error
+if notice=$(source "$services/t3code-connect/run" 2>&1); then exit 1; fi
+[[ $notice == *"request status failed"* && $notice != *private-response* && ! -e /tmp/request ]]
+
 mkdir -m 700 /run/t3-tailscale
 python -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/t3-tailscale/socket")'
 function /usr/local/bin/tailscale() {
@@ -145,6 +156,14 @@ function /usr/local/bin/tailscale() {
 (source "$services/tailscale-serve/run")
 test ! -e /run/t3-tailscale/key
 grep -Fx https://smoke.invalid /run/t3-serve-url
+mv /run/t3-serve-url /tmp/delayed-origin
+sleep() {
+  SECONDS=$((SECONDS+1))
+  if (( SECONDS >= 11 )); then mv /tmp/delayed-origin /run/t3-serve-url; fi
+}
+SECONDS=0
+pairing=$(source "$services/t3code-pairing/run")
+[[ $pairing == *"https://smoke.invalid/pair#token="* ]]
 ROUTES
 inside test ! -S /run/docker.sock
 inside bash -ec '! pgrep -x tailscaled && ! pgrep -x sshd'
