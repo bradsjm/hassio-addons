@@ -1,0 +1,51 @@
+name: T3 Code
+slug: t3code
+version: "1.0.0"
+description: T3 Code server for Home Assistant configuration and scripts
+image: docker.io/bradsjm/addon-t3code
+arch: [amd64, aarch64]
+stage: experimental
+startup: application
+boot: auto
+init: false
+timeout: 60
+backup: cold
+backup_exclude: ["home/.cache/*", "home/.npm/*", "t3/caches/*"]
+ingress: false
+host_network: false
+apparmor: true
+homeassistant_api: true
+hassio_api: true
+hassio_role: homeassistant
+docker_api: true
+map:
+  - type: homeassistant_config
+    path: /homeassistant
+    read_only: false
+ports:
+  3773/tcp: 3773
+  22223/tcp: 22223
+ports_description:
+  3773/tcp: T3 Code web UI (HTTP)
+  22223/tcp: SSH server (requires SSH authorized key)
+webui: "http://[HOST]:[PORT:3773]"
+options:
+  lan_access: true
+  t3_connect_email: ""
+  tailscale: disabled
+  tailscale_auth_key: ""
+  ssh_authorized_key: ""
+  packages: []
+  init_commands: []
+  env_vars: []
+schema:
+  lan_access: bool
+  t3_connect_email: "str?"
+  tailscale: list(disabled|persistent|ephemeral)
+  tailscale_auth_key: "password?"
+  ssh_authorized_key: "str?"
+  packages: [str]
+  init_commands: [str]
+  env_vars:
+    - name: match(^[A-Za-z_][A-Za-z0-9_]*$)
+      value: str
