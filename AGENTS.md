@@ -1,11 +1,11 @@
 # AGENTS.md
 
-This repository contains Home Assistant add-ons for Hyperion.NG and Signalbox.
+This repository contains Home Assistant add-ons for Hyperion.NG, Signalbox, and T3 Code.
 Use this file as the primary guide for agentic coding work here.
 
 ## Repo Overview
 
-- Add-on paths: `addon-hyperion-ng/`, `addon-signalbox/`
+- Add-on paths: `addon-hyperion-ng/`, `addon-signalbox/`, `addon-t3code/`
 - Core metadata: `repository.json`
 - Hyperion config: `addon-hyperion-ng/config.yaml`
 - Hyperion container definition: `addon-hyperion-ng/Dockerfile`
@@ -14,7 +14,11 @@ Use this file as the primary guide for agentic coding work here.
 - Signalbox container definition: `addon-signalbox/Dockerfile`
 - Signalbox runtime entrypoint: `addon-signalbox/run.sh`
 - Signalbox checks: `addon-signalbox/tests/verify.sh` and `python3 addon-signalbox/tests/test_runtime.py`
-- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `.github/scripts/*`
+- T3 Code config and translations: `addon-t3code/config.yaml`, `addon-t3code/translations/en.yaml`
+- T3 Code container definition and downloader: `addon-t3code/Dockerfile`, `addon-t3code/download-t3code.sh`
+- T3 Code runtime entrypoints: `addon-t3code/rootfs/usr/local/bin/{t3,t3-user,t3-shell}`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{init-t3code,t3code,t3code-pairing,t3code-connect,tailscaled,tailscale-serve,sshd}/run`, `addon-t3code/rootfs/etc/s6-overlay/s6-rc.d/{t3code,t3code-pairing}/finish`
+- T3 Code checks: `addon-t3code/tests/verify.sh`, `addon-t3code/tests/smoke.sh`, `addon-t3code/tests/upgrade.mjs`
+- Helper scripts: `addon-hyperion-ng/download-hyperion.sh`, `addon-t3code/download-t3code.sh`, `.github/scripts/*`
 
 ## Build / Lint / Test Commands
 
@@ -42,6 +46,24 @@ There is no formal test suite. Use the download script to validate release asset
 Examples:
 - `mkdir -p /tmp/hyperion-test`
 - `./addon-hyperion-ng/download-hyperion.sh 2.2.1 amd64 /tmp/hyperion-test`
+
+### T3 Code Build and Tests
+
+- Check shell syntax across all T3 Code scripts:
+  `find addon-t3code -type f \( -name '*.sh' -o -name run -o -name finish -o -path '*/usr/local/bin/*' \) -exec bash -n {} \;`
+- Run static manifest, translation, workflow, script, and release-asset checks:
+  `addon-t3code/tests/verify.sh`
+- Download and verify a single T3 Code runtime archive:
+  `./addon-t3code/download-t3code.sh <version> <arch> <install_root>`
+- Build a local T3 Code image (`arch=amd64` with `platform=linux/amd64`, or `arch=aarch64` with `platform=linux/arm64`):
+  `docker buildx build --platform linux/arm64 --build-arg BUILD_ARCH=aarch64 --build-arg BUILD_VERSION=1.0.0 --load -t local/addon-t3code:1.0.0-aarch64 addon-t3code`
+- Run the disposable startup, tools, SSH, permissions, and Docker socket smoke test:
+  `addon-t3code/tests/smoke.sh local/addon-t3code:1.0.0-aarch64`
+- Run the disposable T3 server and managed provider upgrade test (`addon-t3code/tests/upgrade.mjs`):
+  `addon-t3code/tests/smoke.sh local/addon-t3code:1.0.0-aarch64 --upgrade`
+
+Notes:
+- ARM64 `verify.sh`, `smoke.sh`, and `smoke.sh --upgrade` passed (T3 `0.1.17` to `0.1.18`, Pi `1.11.0` to `1.12.0`, OpenCode `2.6.6` to `2.6.7`). Native `amd64` runs, live HAOS validation, live T3 Connect and Tailscale account checks, and final critical review remain pending.
 
 ### Version Update Helper
 
@@ -115,8 +137,9 @@ This script reads and atomically updates the top-level version in `addon-hyperio
 
 ## CI / GitHub Actions
 
-- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-signalbox.yml`
+- Workflows in `.github/workflows/`: `addon-hyperion-ng.yml`, `addon-signalbox.yml`, `addon-t3code.yml`
 - Hyperion CI validates the configured release assets, builds each supported architecture, and publishes a generic manifest only from `main` pushes.
+- T3 Code CI runs `addon-t3code/tests/verify.sh`, builds and runs `smoke.sh` and `smoke.sh --upgrade` on native `amd64` and `aarch64` runners, and publishes `docker.io/bradsjm/addon-t3code` only on `main` pushes.
 - CI uses helper scripts in `.github/scripts/`.
 
 ## Cursor / Copilot Rules
