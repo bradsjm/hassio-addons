@@ -1,0 +1,109 @@
+name: Addon-T3 Code
+
+on:
+  pull_request:
+    paths:
+      - addon-t3code/**
+      - .github/workflows/addon-t3code.yml
+  push:
+    branches:
+      - main
+    paths:
+      - addon-t3code/**
+      - .github/workflows/addon-t3code.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  ARCHITECTURES: '["amd64", "aarch64"]'
+  IMAGE_NAME: addon-t3code
+  REGISTRY_PREFIX: docker.io/bradsjm
+  VERSION: 1.0.0
+
+jobs:
+  prepare:
+    name: Prepare build matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+
+  native:
+    name: Test ${{ matrix.arch }}
+    needs: [prepare, validation]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test service startup and remote upgrades
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          image="local/addon-t3code:$VERSION-$ARCH"
+          docker buildx build --build-arg BUILD_ARCH="$ARCH" --build-arg BUILD_VERSION="$VERSION" --load -t "$image" addon-t3code
+          addon-t3code/tests/smoke.sh "$image"
+          addon-t3code/tests/smoke.sh "$image" --upgrade
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs:
+      - prepare
+      - native
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: home-assistant/builder/actions/build-image@2026.06.0
+        with:
+          arch: ${{ matrix.arch }}
+          context: addon-t3code
+          image: ${{ matrix.image }}
+          image-tags: ${{ env.VERSION }}
+          version: ${{ env.VERSION }}
+          labels: |
+            io.hass.type=app
+            io.hass.name=T3 Code
+            io.hass.description=T3 Code server for Home Assistant configuration and scripts
+          container-registry: docker.io
+          container-registry-username: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_USER) || 'unused' }}
+          container-registry-password: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKERHUB_PASSWORD) || 'unused' }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+  publish:
+    name: Publish multi-architecture manifest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ env.VERSION }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+          container-registry: docker.io
+          container-registry-username: ${{ secrets.DOCKERHUB_USER }}
+          container-registry-password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+  validation:
+    name: Validate T3 Code contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify add-on metadata and release assets
+        run: |
+          sudo apt-get update && sudo apt-get install -y python3-yaml
+          addon-t3code/tests/verify.sh

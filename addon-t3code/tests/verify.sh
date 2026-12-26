@@ -35,5 +35,24 @@ assert not any(config.get(k) for k in ('ingress', 'host_network', 'full_access',
 assert config['backup'] == 'cold'
 assert config['arch'] == ['amd64', 'aarch64']
 assert config['image'] == 'docker.io/bradsjm/addon-t3code'
-print('PASS: T3 Code manifest and translations')
+workflow = yaml.safe_load(Path('../.github/workflows/addon-t3code.yml').read_text())
+env = workflow['env']
+assert env['VERSION'] == config['version']
+assert env['REGISTRY_PREFIX'] + '/' + env['IMAGE_NAME'] == config['image']
+assert yaml.safe_load(env['ARCHITECTURES']) == config['arch']
+print('PASS: T3 Code manifest, workflow and translations')
 PY
+
+while IFS= read -r script; do
+  [[ -x $script ]] || { echo "Not executable: $script" >&2; exit 1; }
+  bash -n "$script"
+done < <(find . -type f \( -name '*.sh' -o -name run -o -name finish -o -path '*/usr/local/bin/*' \))
+version=$(awk -F= '/^ARG T3_VERSION=/{print $2}' Dockerfile)
+release="https://github.com/pingdotgg/t3code/releases/download/v$version"
+checksums=$(curl -fsSL --retry 3 "$release/SHA256SUMS")
+for arch in x64 arm64; do
+  file="t3-$version-linux-$arch.tar.gz"
+  grep -Fq " $file" <<< "$checksums"
+  curl -fsSIL --retry 3 "$release/$file" >/dev/null
+done
+echo "PASS: executable scripts and T3 $version release assets"
