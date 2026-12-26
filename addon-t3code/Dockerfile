@@ -79,3 +79,7 @@ BASH
 
 COPY download-t3code.sh /usr/local/bin/download-t3code.sh
 RUN download-t3code.sh "$T3_VERSION" "$BUILD_ARCH" /opt/t3code
+
+# Identify the fallback runtime independently of the image version.
+ENV T3CODE_IMAGE_VERSION=${T3_VERSION}
+COPY rootfs/ /

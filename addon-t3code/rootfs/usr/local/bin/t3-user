@@ -1,0 +1,10 @@
+#!/bin/bash
+# Drop privileges before loading the agent environment or running user code.
+set -eu
+if (( EUID == 0 )); then
+  exec /usr/bin/setpriv --reuid=t3 --regid=t3 --init-groups --no-new-privs /usr/local/bin/t3-user "$@"
+fi
+cd /homeassistant
+# shellcheck disable=SC1091
+source /run/t3-environment
+exec "$@"

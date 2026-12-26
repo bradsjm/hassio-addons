@@ -1,0 +1,109 @@
+#!/command/with-contenv bash
+# Prepare the persistent account before starting the server and optional services.
+set -euo pipefail
+# Supervisor provides the options and both required mounts.
+readonly options=/data/options.json
+if ! mountpoint -q /homeassistant || ! mountpoint -q /data || ! jq -e 'type=="object"' "$options" >/dev/null; then
+  echo 'Missing /homeassistant, /data or valid add-on options.' >&2
+  exit 1
+fi
+
+# Use the numeric group on the mounted resource without modifying the resource.
+grant_group() {
+  # Reuse an existing group name when the numeric ID is already assigned.
+  local gid group
+  gid=$(stat -c %g "$1")
+  if ! group=$(getent group "$gid"); then
+    groupadd -g "$gid" "mount$gid"
+    group="mount$gid"
+  fi
+  usermod -aG "${group%%:*}" t3
+}
+
+# Use the configuration owner's non-root identity when possible.
+owner=$(stat -c %u /homeassistant)
+if (( owner != 0 && owner != $(id -u t3) )); then
+  usermod -u "$owner" t3
+elif (( owner == 0 && (8#$(stat -c %a /homeassistant) & 0070) == 0070 )); then
+  grant_group /homeassistant
+fi
+if [[ -S /run/docker.sock ]]; then
+  grant_group /run/docker.sock || echo 'Cannot assign the Docker socket group.' >&2
+fi
+for dir in /data/home /data/t3; do
+  [[ ! -L "$dir" ]] || exit 1
+  install -d -o t3 -g t3 -m 700 "$dir"
+done
+if ! setpriv --reuid=t3 --regid=t3 --init-groups test -w /homeassistant; then
+  echo 'User t3 cannot write to /homeassistant. Check mount ownership and permissions.' >&2
+  exit 1
+fi
+
+# Write literal shell assignments for the non-root wrapper and SSH login.
+apply_options() {
+  # Read NUL-delimited entries to retain empty values and trailing newlines.
+  local -a entries
+  # Track each pair by its starting offset.
+  local index name
+  mapfile -d '' -t entries < <(jq --raw-output0 '.env_vars[]? | .name, .value' "$options")
+  wait "$!"
+  for ((index=0; index<${#entries[@]}; index+=2)); do
+    name=${entries[index]}
+    [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    case "$name" in
+      HOME|PATH|USER|LOGNAME|SHELL|LANG|LC_ALL|EDITOR|NPM_CONFIG_PREFIX|T3*|SUPERVISOR*|HASSIO*|DOCKER*|BASH*|LD_*) continue ;;
+    esac
+    printf 'export %s=%q\n' "$name" "${entries[index+1]}"
+  done
+  printf 'export SUPERVISOR_TOKEN=%q\n' "${SUPERVISOR_TOKEN:-}"
+  echo 'export HOME=/data/home USER=t3 LOGNAME=t3 T3CODE_HOME=/data/t3 NPM_CONFIG_PREFIX=/data/home/.npm-global'
+  echo 'export LANG=C.UTF-8 LC_ALL=C.UTF-8 SHELL=/bin/bash EDITOR=nano'
+  echo 'export PATH=/usr/local/bin:/data/home/.local/bin:/data/home/.npm-global/bin:/data/home/.opencode/bin:/usr/bin:/bin'
+  echo 'export DOCKER_HOST=unix:///run/docker.sock'
+}
+
+# Install administrator-selected packages without parsing apt flags or shell code.
+install_packages() {
+  # Keep one package name per entry.
+  local -a packages
+  # Report failed entries by position.
+  local index
+  mapfile -d '' -t packages < <(jq --raw-output0 '.packages[]?' "$options")
+  wait "$!"
+  (( ${#packages[@]} )) || return 0
+  if ! apt-get update >/dev/null 2>&1; then
+    echo 'Package index update failed. Skipping optional packages.' >&2
+    return
+  fi
+  for index in "${!packages[@]}"; do
+    if [[ ! ${packages[index]} =~ ^[a-z0-9][a-z0-9+.-]+$ ]] ||
+       ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -- "${packages[index]}" >/dev/null 2>&1; then
+      echo "Package $((index+1)) failed. Continuing startup." >&2
+    fi
+  done
+}
+
+# Run trusted commands as the agent, never as the initializer.
+run_init_commands() {
+  # Keep multiline commands intact.
+  local -a commands
+  # Report failed commands by position.
+  local index
+  mapfile -d '' -t commands < <(jq --raw-output0 '.init_commands[]?' "$options")
+  wait "$!"
+  for index in "${!commands[@]}"; do
+    /usr/local/bin/t3-user /bin/bash -c "${commands[index]}" >/dev/null 2>&1 ||
+      echo "Init command $((index+1)) failed. Continuing startup." >&2
+  done
+}
+
+install_packages
+install -m 640 -g t3 /dev/null /run/t3-environment
+apply_options > /run/t3-environment
+/usr/local/bin/t3-user /bin/bash -ec 'mkdir -p "$HOME/.local/bin" "$NPM_CONFIG_PREFIX/bin"; test -w "$T3CODE_HOME"'
+if [[ ! -S /run/docker.sock ]] || ! /usr/local/bin/t3-user /usr/bin/timeout 5 /usr/local/bin/docker version >/dev/null 2>&1; then
+  echo 'Docker access unavailable. Continuing without Docker.'
+else
+  echo 'Docker access available.'
+fi
+run_init_commands
