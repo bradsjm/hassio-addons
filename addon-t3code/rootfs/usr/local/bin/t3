@@ -1,0 +1,47 @@
+#!/bin/bash
+# Use the launcher's selected runtime, including upgrades independent of the image.
+set -euo pipefail
+if (( EUID == 0 )); then
+  exec /usr/local/bin/t3-user /usr/local/bin/t3 "$@"
+fi
+# Persistent selection and image fallback paths.
+readonly state=$T3CODE_HOME/runtime/service-state.json
+readonly versions=$T3CODE_HOME/runtime/versions
+readonly bundled=/opt/t3code/$T3CODE_IMAGE_VERSION
+# Never silently replace a damaged installation.
+fail() {
+  echo 'Invalid T3 runtime state. Restore a cold backup before restarting.' >&2
+  exit 1
+}
+# Default to native recovery when the selection record is missing.
+runtime=$bundled
+if [[ -e $state ]]; then
+  # Accept only a version name, not a path supplied by persistent state.
+  active=$(/usr/bin/jq -er '.activeVersion | strings' "$state") || fail
+  [[ $active =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][a-zA-Z0-9.-]+)?$ ]] || fail
+  if [[ -x $versions/$active/t3 && -f $versions/$active/.install-complete && $(<"$versions/$active/.install-complete") == "$active" ]]; then
+    runtime=$versions/$active
+  elif ! /usr/bin/jq -e '.pending != null' "$state" >/dev/null; then
+    fail
+  fi
+elif [[ ${1:-} == __service-launcher ]]; then
+  mkdir -p "$versions"
+  if ! compgen -G "$versions/*" >/dev/null; then
+    # Keep partial seeds hidden until the whole verified runtime is available.
+    stage=$(mktemp -d "$versions/.seed.XXXXXXXX")
+    cp -a "$bundled/." "$stage/"
+    mv -T "$stage" "$versions/$T3CODE_IMAGE_VERSION"
+  fi
+fi
+if [[ ${1:-} == __service-launcher && -f $T3CODE_HOME/service.env ]]; then
+  # Reject conflicting service overrides without altering the user's environment file.
+  /usr/local/bin/node -e '
+    const settings = require("node:util").parseEnv(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    for (const name of ["T3CODE_HOST", "T3CODE_PORT"]) {
+      if (name in settings && settings[name] !== process.env[name]) {
+        console.error(`Remove the conflicting ${name} override in service.env.`);
+        process.exit(1);
+      }
+    }' "$T3CODE_HOME/service.env"
+fi
+exec "$runtime/t3" "$@"

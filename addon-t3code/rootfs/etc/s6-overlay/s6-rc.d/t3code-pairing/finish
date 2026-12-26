@@ -1,0 +1,3 @@
+#!/bin/bash
+# Ask s6 not to restart this one-shot helper.
+exit 125

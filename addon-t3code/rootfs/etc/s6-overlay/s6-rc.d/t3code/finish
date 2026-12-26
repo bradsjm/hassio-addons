@@ -1,0 +1,7 @@
+#!/bin/bash
+# Preserve clean shutdown, but stop the container on a failed launcher.
+if [[ $1 != 0 && $2 != 15 ]]; then
+  echo 'T3 launcher failed. Check runtime state and restore a cold backup if damaged.' >&2
+  echo 1 > /run/s6-linux-init-container-results/exitcode
+  exec /run/s6/basedir/bin/halt
+fi

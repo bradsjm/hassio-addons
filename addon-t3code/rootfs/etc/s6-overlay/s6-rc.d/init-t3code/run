@@ -59,6 +59,12 @@ apply_options() {
   echo 'export HOME=/data/home USER=t3 LOGNAME=t3 T3CODE_HOME=/data/t3 NPM_CONFIG_PREFIX=/data/home/.npm-global'
   echo 'export LANG=C.UTF-8 LC_ALL=C.UTF-8 SHELL=/bin/bash EDITOR=nano'
   echo 'export PATH=/usr/local/bin:/data/home/.local/bin:/data/home/.npm-global/bin:/data/home/.opencode/bin:/usr/bin:/bin'
+  printf 'export T3CODE_IMAGE_VERSION=%q T3CODE_PORT=3773\n' "$T3CODE_IMAGE_VERSION"
+  if jq -e '.lan_access == true' "$options" >/dev/null; then
+    echo 'export T3CODE_HOST=0.0.0.0'
+  else
+    echo 'export T3CODE_HOST=127.0.0.1'
+  fi
   echo 'export DOCKER_HOST=unix:///run/docker.sock'
 }
 

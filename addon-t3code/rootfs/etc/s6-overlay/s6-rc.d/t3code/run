@@ -1,0 +1,3 @@
+#!/bin/bash
+# Hand signals directly to the native launcher.
+exec /usr/local/bin/t3-user /usr/local/bin/t3 __service-launcher

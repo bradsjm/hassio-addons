@@ -1,0 +1,16 @@
+#!/command/with-contenv bashio
+# Wait for the web client and register the initial workspace only once.
+set -eu
+# Stop waiting without affecting the server.
+deadline=$((SECONDS + 180))
+until [[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:3773/) == 200 ]]; do
+  if (( SECONDS >= deadline )); then
+    echo 'T3 Code did not become ready. No pairing link issued.' >&2
+    exit 0
+  fi
+  sleep 1
+done
+if [[ ! -e /data/t3/.project-added ]]; then
+  /usr/local/bin/t3-user /usr/local/bin/t3 project add --title 'Home Assistant' /homeassistant
+  /usr/local/bin/t3-user /usr/bin/touch /data/t3/.project-added
+fi
