@@ -75,20 +75,16 @@ if [[ $mode == --upgrade ]]; then
   agent t3 --version | grep -Fx 't3 v0.1.18'
   agent npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.11.0
   agent npm install -g @opencode/cli@2.6.6
+  agent pi --version | grep -Fx '1.11.0'
+  agent opencode --version | grep -Fx 'opencode v2.6.6'
   pair
-  printf '%s' "$link" | agent timeout 180 node /tmp/upgrade.mjs providers
-  agent pi --version | grep -F 1.12.0
-  agent opencode --version | grep -F 2.6.7
-  agent npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.12.0
-  agent npm install -g @opencode/cli@2.6.7
-  agent pi --version
-  agent opencode --version
+  printf '%s' "$link" | agent timeout 360 node /tmp/upgrade.mjs providers
   stop
   start
   [[ $(project) == "$original" ]]
   agent t3 --version | grep -Fx 't3 v0.1.18'
-  agent pi --version
-  agent opencode --version
+  agent pi --version | grep -Fx '1.12.0'
+  agent opencode --version | grep -Fx 'opencode v2.6.7'
   exit 0
 fi
 agent bash -eu <<'CHECK'

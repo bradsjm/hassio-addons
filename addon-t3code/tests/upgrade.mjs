@@ -1,5 +1,7 @@
 // Run in the disposable container with a one-use link on stdin.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 
 const base = 'http://127.0.0.1:3773';
@@ -46,16 +48,40 @@ try {
   assert.equal(resources.totalMemoryBytes, 3221225472);
   assert.ok(resources.diskTotalBytes > 0 && resources.diskFreeBytes >= 0);
   if (process.argv[2] === 'providers') {
-    await rpc('server.refreshProviders');
-    for (const [provider, targetVersion] of [['pi', '1.12.0'], ['opencode', '2.6.7']]) {
-      console.log('Updating', provider);
-      await rpc('server.updateProvider', {provider, targetVersion});
+    for (const [driver, targetVersion] of [['pi', '1.12.0'], ['opencode', '2.6.7']]) {
+      const refresh = async () => {
+        const {providers} = await rpc('server.refreshProviders');
+        return providers.find(p => p.driver === driver && p.instanceId === driver);
+      };
+      const before = await refresh();
+      console.log(driver, before?.instanceId, before?.enabled, before?.installed, before?.version);
+      await rpc('server.updateSettings', {
+        patch: {},
+        providerInstanceMutation: {
+          operation: 'upsert', instanceId: driver, instance: {driver, enabled: true},
+        },
+      });
+      const settings = await rpc('server.getSettings');
+      assert.equal(settings.providerInstances[driver]?.enabled, true, driver + ' not enabled');
+      const deadline = Date.now() + 60000;
+      let current;
+      do {
+        current = await refresh();
+        if (current?.enabled && current.installed) break;
+        await delay(1000);
+      } while (Date.now() < deadline);
+      assert.ok(current?.enabled && current.installed, driver + ' not detected as enabled and installed');
+      console.log('Updating', driver, current.version);
+      await rpc('server.updateProvider', {provider: driver, instanceId: driver, targetVersion});
+      const version = execFileSync(driver, ['--version'], {encoding: 'utf8'}).trim();
+      assert.equal(version, driver === 'pi' ? targetVersion : 'opencode v' + targetVersion);
+      console.log('PASS:', driver, targetVersion);
     }
   } else {
-  await assert.rejects(rpc('server.updateServer', {targetVersion: 'invalid'}), /rejected/);
-  const update = await rpc('server.updateServer', {targetVersion: '0.1.18'});
-  assert.equal(update.method, 'boot-service');
-  console.log('PASS: server accepted boot-service update');
+    await assert.rejects(rpc('server.updateServer', {targetVersion: 'invalid'}), /rejected/);
+    const update = await rpc('server.updateServer', {targetVersion: '0.1.18'});
+    assert.equal(update.method, 'boot-service');
+    console.log('PASS: server accepted boot-service update');
   }
 } finally {
   ws.close();
