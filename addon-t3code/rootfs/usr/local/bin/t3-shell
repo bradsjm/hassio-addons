@@ -1,0 +1,7 @@
+#!/bin/bash
+# Start SSH sessions with the same environment and workspace as agents.
+set -eu
+if [[ -n ${SSH_ORIGINAL_COMMAND:-} ]]; then
+  exec /usr/local/bin/t3-user /bin/bash -c "$SSH_ORIGINAL_COMMAND"
+fi
+exec /usr/local/bin/t3-user /bin/bash -i

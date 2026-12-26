@@ -1,0 +1,10 @@
+Port 22223
+HostKey /data/ssh/host_ed25519
+AuthorizedKeysFile /run/t3-authorized-key
+AllowUsers t3
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+DisableForwarding yes
+ForceCommand /usr/local/bin/t3-shell

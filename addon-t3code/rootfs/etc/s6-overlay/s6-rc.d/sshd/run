@@ -1,0 +1,21 @@
+#!/bin/bash
+# Enable only a single plain OpenSSH key from Supervisor options.
+set -euo pipefail
+if ! jq -er '.ssh_authorized_key // "" | select(length > 0)' /data/options.json >/dev/null; then
+  exit 0
+fi
+if ! jq -er '.ssh_authorized_key | select(test("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/]+=*( [^\\r\\n]*)?\\z"))' /data/options.json > /run/t3-authorized-key ||
+   ! ssh-keygen -lf /run/t3-authorized-key >/dev/null 2>&1; then
+  echo 'SSH disabled. Supply one OpenSSH public key without options.' >&2
+  exit 0
+fi
+chmod 644 /run/t3-authorized-key
+install -d -m 755 /run/sshd
+install -d -m 700 /data/ssh
+if [[ ! -e /data/ssh/host_ed25519 ]]; then
+  ssh-keygen -q -t ed25519 -N '' -f /data/ssh/host_ed25519
+fi
+# Permit public key login while keeping password authentication impossible.
+usermod -p '*' t3
+/usr/sbin/sshd -t
+exec /usr/sbin/sshd -D -e
