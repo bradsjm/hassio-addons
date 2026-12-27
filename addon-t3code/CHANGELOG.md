@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+
+- Adds `sudo` and lets the SSH user `t3` run any command as container `root` without a password. This applies to OpenSSH and Tailscale SSH.
+- Adds the `en_US.UTF-8` locale to stop `setlocale` warnings when an SSH client sends that locale.
+
 ## 1.2.0
 
 - Adds optional native Tailscale SSH (`tailscale_ssh`, default `false`) for both `persistent` and `ephemeral` Tailscale modes over tailnet TCP port `22` (`ssh t3@<node>`, no SSH key), independent of OpenSSH (`22223/tcp`).

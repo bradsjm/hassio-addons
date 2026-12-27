@@ -14,15 +14,20 @@ ARG T3_VERSION=0.1.18
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Install the administration tools without retaining host keys in the image.
+# Support the locale forwarded by common SSH clients and passwordless sudo for the key-only t3 account.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash bash-completion bc bsdextrautils bzip2 ca-certificates coreutils curl diffutils dnsutils dos2unix \
-    fd-find file findutils gawk gettext-base git grep gzip iproute2 iputils-ping jq less libstdc++6 lsof \
+    fd-find file findutils gawk gettext-base git grep gzip iproute2 iputils-ping jq less libstdc++6 locales lsof \
     mosquitto-clients nano netcat-openbsd nginx openssh-client openssh-server openssl patch procps python-is-python3 \
     python3 python3-pip python3-venv python3-yaml python3-requests python3-jinja2 ripgrep rsync sed shellcheck \
-    sqlite3 tar time tmux tree unzip util-linux wget xmlstarlet xz-utils yamllint zip zstd \
+    sqlite3 sudo tar time tmux tree unzip util-linux wget xmlstarlet xz-utils yamllint zip zstd \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
-    && useradd --no-create-home --home-dir /data/ssh-home --shell /bin/bash t3
+    && localedef -i en_US -f UTF-8 en_US.UTF-8 \
+    && useradd --no-create-home --home-dir /data/ssh-home --shell /bin/bash t3 \
+    && echo 't3 ALL=(ALL:ALL) NOPASSWD: ALL' >/etc/sudoers.d/t3 \
+    && chmod 440 /etc/sudoers.d/t3 \
+    && visudo -c
 
 COPY --from=relay /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node

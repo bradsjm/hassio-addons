@@ -225,6 +225,7 @@ for tool in rg fd ha docker mosquitto_pub uv python yq jq gh git websocat ssh ta
 ha core check --help >/dev/null
 printf 'a: {b: 2}\n' | yq -o json '.a' | jq -e '.b==2'
 python -c 'import yaml, requests, jinja2'
+[[ $(LC_ALL=en_US.UTF-8 bash -c true 2>&1) == '' ]]
 [[ $(sqlite3 :memory: 'SELECT 1') == 1 ]]
 printf '#!/bin/bash\ntrue\n' | shellcheck -
 CHECK
@@ -255,7 +256,8 @@ for key in first second invalid blank; do
        test -z "${SUPERVISOR_TOKEN:-}" && test -z "${T3CODE_HOME:-}" &&
        test ! -r /data/options.json && test ! -r /run/t3-environment &&
        test ! -x /data/t3 && test ! -x /data/home && test ! -w /homeassistant &&
-       touch "$HOME/ssh-test"'
+       touch "$HOME/ssh-test" &&
+       test "$(sudo -n id -u)" = 0 && sudo -n test -w /homeassistant'
     if [[ $key == second ]] && inside ssh "${ssh_opts[@]}" -i /data/first t3@localhost true; then exit 1; fi
   else
     inside bash -ec '! pgrep -x sshd'
@@ -301,6 +303,7 @@ echo "{\"tailscale\":\"persistent\",\"tailscale_ssh\":true}" >/data/options.json
 chmod 644 /data/options.json
 bash "$init"
 runuser -u t3 -- test -w /data/ssh-home
+test "$(runuser -u t3 -- sudo -n id -u)" = 0
 if runuser -u t3 -- test -r /data/options.json; then exit 1; fi
 echo "{\"packages\":[\"invalid package\"]}" >/data/options.json
 function apt-get(){ return 0; }

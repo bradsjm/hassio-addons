@@ -25,10 +25,10 @@ configuration:
     description: Pre-authentication key for unattended Tailscale login. Required as a reusable ephemeral key in ephemeral mode; leave blank in persistent mode to use the login link in the add-on log.
   tailscale_ssh:
     name: Tailscale SSH
-    description: Allows tailnet SSH on TCP port 22 with ssh t3@<node> and no SSH key when Tailscale mode is enabled (independent of OpenSSH). Requires Tailscale network and SSH rules allowing only t3; broader rules can grant container root.
+    description: Allows tailnet SSH on TCP port 22 with ssh t3@<node> and no SSH key when Tailscale mode is enabled (independent of OpenSSH). Requires Tailscale network and SSH rules allowing only t3. User t3 can run any command as container root with passwordless sudo.
   ssh_authorized_key:
     name: SSH authorized key
-    description: Single-line OpenSSH public key without key options to enable OpenSSH for non-root user t3 on port 22223 (independent of Tailscale SSH). Leave blank to keep OpenSSH disabled.
+    description: Single-line OpenSSH public key without key options to enable OpenSSH for user t3 on port 22223 (independent of Tailscale SSH). User t3 can run any command as container root with passwordless sudo. Leave blank to keep OpenSSH disabled.
   packages:
     name: APT packages
     description: Debian package names installed with apt on startup before Init commands run.

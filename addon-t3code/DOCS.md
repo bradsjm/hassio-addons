@@ -16,7 +16,7 @@ Tailscale Serve HTTPS is still the preferred encrypted option: set `LAN access` 
 
 ### Shared `/ssl` directory access
 
-The add-on mounts Home Assistant's `/ssl` directory read-only at all times, even when `SSL` is disabled. Because T3 Code, providers, and startup commands run as container `root`, all certificates and private keys in `/ssl` are readable by T3 Code and installed providers. Trusted SSH users (`t3`) can also read world-readable files in `/ssl`.
+The add-on mounts Home Assistant's `/ssl` directory read-only at all times, even when `SSL` is disabled. Because T3 Code, providers, and startup commands run as container `root`, all certificates and private keys in `/ssl` are readable by T3 Code and installed providers. The SSH user `t3` can also read them with `sudo`.
 
 ### Pairing log access
 
@@ -105,7 +105,7 @@ Optional pre-authentication key for unattended Tailscale login.
 
 Enables native Tailscale SSH on the embedded userspace Tailscale node in both `persistent` and `ephemeral` modes.
 
-- **Security:** Restrict [Tailscale SSH rules](https://tailscale.com/kb/1193/tailscale-ssh) for this node to `users: ["t3"]`. Broader rules can grant container `root` access.
+- **Security:** Restrict [Tailscale SSH rules](https://tailscale.com/kb/1193/tailscale-ssh) for this node to `users: ["t3"]`. User `t3` can run any command as container `root` with `sudo` and no password. Give Tailscale SSH access only to people you trust with container `root`.
 - Allow TCP port `22` to this node in your tailnet network policy. No host port mapping or SSH key is required.
 - Enable `Tailscale SSH`, restart the add-on, and connect with `ssh t3@<node>` using the node's Tailscale name or IP address.
 - The add-on reapplies `Tailscale SSH` when `tailscaled` restarts. Tailscale SSH sessions use the account's login shell and home directory (`/bin/bash` and `/data/ssh-home` for `t3`) instead of starting in `/homeassistant`.
@@ -118,7 +118,9 @@ Enables OpenSSH for user `t3` on port `22223/tcp` when set to one valid single-l
 - Private keys, multiple lines, and key options are rejected and leave OpenSSH stopped without blocking T3 Code.
 - Root login, password authentication, keyboard-interactive authentication, and port forwarding are disabled.
 - The OpenSSH host key persists at `/data/ssh/host_ed25519`.
-- OpenSSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers, or Supervisor token. User `t3` can read files under `/homeassistant` and `/ssl` that allow other users to read them.
+- OpenSSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers, or Supervisor token.
+- **Security:** User `t3` can run any command as container `root` with `sudo` and no password. Anyone with the matching private key can read all add-on secrets, change `/homeassistant`, and use the Docker socket when Protection Mode is off.
+- To run a command as `root` in `/homeassistant` with the T3 environment, providers, and Supervisor token, use `sudo t3-user <command>`.
 - Clearing `SSH authorized key` and restarting stops OpenSSH access.
 
 ### `APT packages` (`packages`, default `[]`)
@@ -144,7 +146,7 @@ Change host port mappings in the **Network** tab and restart the add-on. **Open 
 
 ## Independent server and provider upgrades
 
-Home Assistant manages the add-on container image (`1.2.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
+Home Assistant manages the add-on container image (`1.3.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
 
 - **T3 server upgrades:** T3 Code manages its own server updates inside `/data/t3/runtime/versions/`. Updating or recreating the add-on container keeps the active T3 runtime version instead of reverting to the image seed.
 - **Provider installations:** Install provider CLIs from a T3 terminal. Global npm packages install into `/data/home/.npm-global` and persist across container replacements:
