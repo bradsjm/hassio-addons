@@ -17,6 +17,7 @@ expected = {
     'pairing_hostname': ('', 'str?'),
     't3_connect_email': ('', 'str?'),
     'tailscale': ('disabled', 'list(disabled|persistent|ephemeral)'),
+    'tailscale_ssh': (False, 'bool'),
     'tailscale_auth_key': ('', 'password?'),
     'ssh_authorized_key': ('', 'str?'),
     'packages': ([], ['str']),

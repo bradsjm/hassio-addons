@@ -91,7 +91,7 @@ Runs an isolated userspace Tailscale node (`--tun=userspace-networking`, without
 - `persistent`: Stores node state in `/data/tailscale/tailscaled.state` and reuses the enrolled identity across restarts.
 - `ephemeral`: Stores state in memory (`--state=mem:`) and `/run/t3-tailscale`. Requires a reusable ephemeral `Tailscale auth key` for unattended startup. Logs out on graceful shutdown.
 
-Tailscale enrollment, key expiry, or HTTPS failures are logged without blocking T3 Code or SSH.
+Tailscale enrollment, key expiry, HTTPS, or Tailscale SSH failures are logged without blocking T3 Code or OpenSSH.
 
 ### `Tailscale auth key` (`tailscale_auth_key`, default `""`)
 
@@ -101,16 +101,25 @@ Optional pre-authentication key for unattended Tailscale login.
 - In `ephemeral` mode, supply a reusable ephemeral pre-auth key.
 - **Key rotation:** Pre-auth keys expire. In `persistent` mode, an enrolled node reuses its saved state. If the node key expires or you re-enroll, replace `Tailscale auth key` or clear it for interactive login, then restart. In `ephemeral` mode, replace `Tailscale auth key` before expiry so restarts enroll again.
 
+### `Tailscale SSH` (`tailscale_ssh`, default `false`)
+
+Enables native Tailscale SSH on the embedded userspace Tailscale node in both `persistent` and `ephemeral` modes.
+
+- **Security:** Restrict [Tailscale SSH rules](https://tailscale.com/kb/1193/tailscale-ssh) for this node to `users: ["t3"]`. Broader rules can grant container `root` access.
+- Allow TCP port `22` to this node in your tailnet network policy. No host port mapping or SSH key is required.
+- Enable `Tailscale SSH`, restart the add-on, and connect with `ssh t3@<node>` using the node's Tailscale name or IP address.
+- The add-on reapplies `Tailscale SSH` when `tailscaled` restarts. Tailscale SSH sessions use the account's login shell and home directory (`/bin/bash` and `/data/ssh-home` for `t3`) instead of starting in `/homeassistant`.
+
 ### `SSH authorized key` (`ssh_authorized_key`, default `""`)
 
-Enables SSH for user `t3` on port `22223/tcp` when set to one valid single-line OpenSSH public key (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256/384/521`, `sk-ssh-ed25519@openssh.com`, or `sk-ecdsa-sha2-nistp256@openssh.com`) without key options.
+Enables OpenSSH for user `t3` on port `22223/tcp` when set to one valid single-line OpenSSH public key (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-nistp256/384/521`, `sk-ssh-ed25519@openssh.com`, or `sk-ecdsa-sha2-nistp256@openssh.com`) without key options.
 
-- Leave blank to keep SSH disabled.
-- Private keys, multiple lines, and key options are rejected and leave SSH stopped without blocking T3 Code.
+- Leave blank to keep OpenSSH disabled. This setting is independent of `Tailscale SSH`.
+- Private keys, multiple lines, and key options are rejected and leave OpenSSH stopped without blocking T3 Code.
 - Root login, password authentication, keyboard-interactive authentication, and port forwarding are disabled.
-- The SSH host key persists at `/data/ssh/host_ed25519`.
-- SSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers or Supervisor token. SSH can read files under `/homeassistant` and `/ssl` that allow other users to read them.
-- Clearing `SSH authorized key` and restarting stops SSH access.
+- The OpenSSH host key persists at `/data/ssh/host_ed25519`.
+- OpenSSH sessions start in `/homeassistant` as non-root user `t3` with persistent home `/data/ssh-home`. They do not inherit the T3 environment, installed providers, or Supervisor token. User `t3` can read files under `/homeassistant` and `/ssl` that allow other users to read them.
+- Clearing `SSH authorized key` and restarting stops OpenSSH access.
 
 ### `APT packages` (`packages`, default `[]`)
 
@@ -129,13 +138,13 @@ Literal `name` and `value` pairs exported to T3 Code, providers, and T3 terminal
 | Port | Default host port | Description |
 | --- | --- | --- |
 | `3773/tcp` | `3773` | T3 Code web UI (HTTP or HTTPS) |
-| `22223/tcp` | `22223` | SSH server (requires `SSH authorized key`) |
+| `22223/tcp` | `22223` | OpenSSH server (requires `SSH authorized key`) |
 
 Change host port mappings in the **Network** tab and restart the add-on. **Open Web UI** (`[PROTO:ssl]://[HOST]:[PORT:3773]`) uses the Home Assistant dashboard host and mapped host port for `3773/tcp`; `Pairing hostname` overrides only the LAN pairing link host.
 
 ## Independent server and provider upgrades
 
-Home Assistant manages the add-on container image (`1.1.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
+Home Assistant manages the add-on container image (`1.2.0`, seeded with T3 Code `0.1.18`). On first boot, the launcher copies the bundled seed runtime into `/data/t3/runtime/versions/`.
 
 - **T3 server upgrades:** T3 Code manages its own server updates inside `/data/t3/runtime/versions/`. Updating or recreating the add-on container keeps the active T3 runtime version instead of reverting to the image seed.
 - **Provider installations:** Install provider CLIs from a T3 terminal. Global npm packages install into `/data/home/.npm-global` and persist across container replacements:

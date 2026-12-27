@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Adds optional native Tailscale SSH (`tailscale_ssh`, default `false`) for both `persistent` and `ephemeral` Tailscale modes over tailnet TCP port `22` (`ssh t3@<node>`, no SSH key), independent of OpenSSH (`22223/tcp`).
+- Reapplies Tailscale SSH configuration on `tailscaled` restarts and logs an error while continuing Tailscale Serve HTTPS if `tailscale set --ssh` fails.
+
 ## 1.1.0
 
 - Adds optional LAN HTTPS (`ssl`, default `false`) using an internal nginx TLS proxy on `3773/tcp` forwarding to T3 Code on `127.0.0.1:3774` when both `ssl` and `lan_access` are enabled, with no HTTP fallback on `3773/tcp`.

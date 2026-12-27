@@ -17,11 +17,17 @@ until [[ -S $dir/socket ]]; do
   if (( SECONDS >= deadline )); then echo 'Tailscale daemon unavailable.' >&2; exit 1; fi
   sleep 1
 done
-if ! ts status --json 2>/dev/null | jq -e '.BackendState=="Running"' >/dev/null; then
+# Apply the same SSH preference to returning nodes and new logins.
+ssh_enabled=$(jq -r '.tailscale_ssh == true' /data/options.json)
+if ts status --json 2>/dev/null | jq -e '.BackendState=="Running"' >/dev/null; then
+  if ! ts set --ssh="$ssh_enabled"; then
+    echo 'Tailscale SSH configuration failed. Check tailnet SSH settings. Continuing with Tailscale Serve.' >&2
+  fi
+else
   trap 'rm -f "$dir/key"' EXIT
   jq -jr '.tailscale_auth_key // empty' /data/options.json > "$dir/key"
   if [[ -s $dir/key ]]; then
-    if ! ts up --auth-key="file:$dir/key" --timeout=60s >/dev/null 2>&1; then
+    if ! ts up --auth-key="file:$dir/key" --timeout=60s --ssh="$ssh_enabled" >/dev/null 2>&1; then
       echo 'Tailscale login failed. Check key expiry and connectivity.' >&2
       exit 1
     fi
@@ -30,7 +36,7 @@ if ! ts status --json 2>/dev/null | jq -e '.BackendState=="Running"' >/dev/null;
     exit 1
   else
     echo 'Waiting for Tailscale login.'
-    ts up --timeout=5m
+    ts up --timeout=5m --ssh="$ssh_enabled"
   fi
   rm -f "$dir/key"
 fi

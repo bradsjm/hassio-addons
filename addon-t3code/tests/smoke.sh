@@ -100,15 +100,40 @@ mkdir -m 700 /run/t3-tailscale
 python -c 'import socket; socket.socket(socket.AF_UNIX).bind("/run/t3-tailscale/socket")'
 function /usr/local/bin/tailscale() {
   case $2 in
-    status) echo '{"BackendState":"NeedsLogin","Self":{"DNSName":"smoke.invalid."}}' ;;
-    up) [[ $3 == --auth-key=file:/run/t3-tailscale/key && $(</run/t3-tailscale/key) == dummy ]] ;;
+    status) jq -n --arg state "$backend" '{BackendState:$state,Self:{DNSName:"smoke.invalid."}}' ;;
+    up)
+      if [[ $3 == --auth-key=* ]]; then
+        [[ $3 == --auth-key=file:/run/t3-tailscale/key && $(</run/t3-tailscale/key) == dummy ]]
+      fi
+      echo "up ${!#}" >/tmp/ssh-action ;;
+    set)
+      echo "set $3" >/tmp/ssh-action
+      [[ $reject == false ]] ;;
     serve) [[ $3 == --bg && $4 == "$target" ]] ;;
     *) exit 1 ;;
   esac
 }
-(source "$services/tailscale-serve/run")
-test ! -e /run/t3-tailscale/key
-grep -Fx https://smoke.invalid /run/t3-serve-url
+check_ssh() {
+  rm -f /tmp/ssh-action /run/t3-serve-url
+  (source "$services/tailscale-serve/run")
+  grep -Fx "$1" /tmp/ssh-action
+  test ! -e /run/t3-tailscale/key
+  grep -Fx https://smoke.invalid /run/t3-serve-url
+}
+backend=NeedsLogin
+reject=false
+check_ssh 'up --ssh=false'
+echo '{"tailscale":"ephemeral","tailscale_auth_key":"dummy","tailscale_ssh":true}' >/data/options.json
+check_ssh 'up --ssh=true'
+echo '{"tailscale":"persistent","tailscale_ssh":true}' >/data/options.json
+check_ssh 'up --ssh=true'
+backend=Running
+check_ssh 'set --ssh=true'
+reject=true
+check_ssh 'set --ssh=true'
+reject=false
+echo '{"tailscale":"persistent","tailscale_ssh":false}' >/data/options.json
+check_ssh 'set --ssh=false'
 mv /run/t3-serve-url /tmp/delayed-origin
 sleep() {
   SECONDS=$((SECONDS+1))
@@ -238,6 +263,30 @@ for key in first second invalid blank; do
   stop
 done
 
+# Verify the daemon guard without enrolling a node or contacting a tailnet.
+docker run --rm -i --network none --tmpfs /data --entrypoint /bin/bash "$image" -eu -s <<'DAEMON'
+ts() { tailscale --socket=/run/t3-tailscale/socket "$@"; }
+for mode in persistent ephemeral; do
+  for enabled in true false; do
+    jq -n --arg mode "$mode" --argjson ssh "$enabled" '{tailscale:$mode,tailscale_ssh:$ssh}' >/data/options.json
+    rm -f /run/t3-tailscale/{started,socket}
+    /etc/s6-overlay/s6-rc.d/tailscaled/run >/dev/null 2>&1 &
+    pid=$!
+    for _ in {1..100}; do [[ -S /run/t3-tailscale/socket ]] && break; sleep .1; done
+    if [[ $enabled == true ]]; then
+      ts set --ssh=true
+    else
+      if ts set --ssh=true 2>/tmp/denied; then exit 1; fi
+      grep -F 'administratively disabled' /tmp/denied
+      ts set --ssh=false
+    fi
+    ts debug prefs | jq -e ".RunSSH == $enabled" >/dev/null
+    kill "$pid"
+    wait "$pid"
+  done
+done
+DAEMON
+
 # Exercise ownership and the socket group without the host Docker daemon.
 docker run --rm --network none --tmpfs /data --tmpfs /homeassistant --entrypoint /bin/bash "$image" -ec '
 chmod 755 /homeassistant
@@ -248,6 +297,11 @@ if bash "$init"; then exit 1; fi
 rmdir /data/home
 install -m 644 /dev/null /homeassistant/configuration.yaml
 bash "$init"
+echo "{\"tailscale\":\"persistent\",\"tailscale_ssh\":true}" >/data/options.json
+chmod 644 /data/options.json
+bash "$init"
+runuser -u t3 -- test -w /data/ssh-home
+if runuser -u t3 -- test -r /data/options.json; then exit 1; fi
 echo "{\"packages\":[\"invalid package\"]}" >/data/options.json
 function apt-get(){ return 0; }
 export -f apt-get

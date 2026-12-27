@@ -1,6 +1,6 @@
 name: T3 Code
 slug: t3code
-version: "1.1.0"
+version: "1.2.0"
 description: T3 Code server for Home Assistant configuration and scripts
 image: docker.io/bradsjm/addon-t3code
 arch: [amd64, aarch64]
@@ -29,7 +29,7 @@ ports:
   22223/tcp: 22223
 ports_description:
   3773/tcp: T3 Code web UI (HTTP or HTTPS)
-  22223/tcp: SSH server (requires SSH authorized key)
+  22223/tcp: OpenSSH server (requires SSH authorized key)
 webui: "[PROTO:ssl]://[HOST]:[PORT:3773]"
 options:
   lan_access: true
@@ -40,6 +40,7 @@ options:
   t3_connect_email: ""
   tailscale: disabled
   tailscale_auth_key: ""
+  tailscale_ssh: false
   ssh_authorized_key: ""
   packages: []
   init_commands: []
@@ -53,6 +54,7 @@ schema:
   t3_connect_email: "str?"
   tailscale: list(disabled|persistent|ephemeral)
   tailscale_auth_key: "password?"
+  tailscale_ssh: bool
   ssh_authorized_key: "str?"
   packages: [str]
   init_commands: [str]

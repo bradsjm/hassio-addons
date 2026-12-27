@@ -4,7 +4,7 @@
 
 T3 Code provides a local coding server for managing Home Assistant configuration and scripts in `/homeassistant`. The multi-architecture add-on image is `docker.io/bradsjm/addon-t3code` for `amd64` and `aarch64`.
 
-T3 runs as container `root` with Protection Mode and AppArmor enabled by default. Optional SSH uses a separate non-root account. The add-on uses direct Web UI access (`[PROTO:ssl]://[HOST]:[PORT:3773]`) and omits Ingress and a sidebar icon because T3 Code denies iframe framing.
+T3 runs as container `root` with Protection Mode and AppArmor enabled by default. Optional OpenSSH uses a separate non-root account (`t3`); optional Tailscale SSH uses your tailnet SSH policy and must be restricted to `t3`. The add-on uses direct Web UI access (`[PROTO:ssl]://[HOST]:[PORT:3773]`) and omits Ingress and a sidebar icon because T3 Code denies iframe framing.
 
 This add-on is in the `experimental` stage. Local ARM64 contract, smoke, and upgrade checks passed. Native `amd64` tests, live Home Assistant OS validation, live T3 Connect and Tailscale account checks, and final critical review remain pending.
 

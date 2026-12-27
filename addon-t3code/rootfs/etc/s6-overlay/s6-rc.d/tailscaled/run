@@ -13,6 +13,11 @@ case $(jq -r .tailscale /data/options.json) in
     state=mem: ;;
   *) exit 0 ;;
 esac
+# Block saved SSH preferences before a persistent node can accept traffic.
+export TS_DISABLE_SSH_SERVER=1
+if jq -e '.tailscale_ssh == true' /data/options.json >/dev/null; then
+  unset TS_DISABLE_SSH_SERVER
+fi
 mkdir -p "$dir" /run/t3-tailscale
 # Re-enroll and republish Serve when s6 replaces a failed daemon.
 if [[ -e /run/t3-tailscale/started ]]; then

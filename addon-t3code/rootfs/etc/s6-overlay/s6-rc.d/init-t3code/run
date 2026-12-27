@@ -8,6 +8,13 @@ if ! mountpoint -q /homeassistant || ! mountpoint -q /data || ! jq -e 'type=="ob
   exit 1
 fi
 
+# Protect options and prepare the login home before either SSH server starts.
+chmod 600 "$options"
+if jq -e '(.ssh_authorized_key // "") != "" or (.tailscale_ssh == true and (.tailscale == "persistent" or .tailscale == "ephemeral"))' "$options" >/dev/null; then
+  [[ ! -L /data/ssh-home ]] || exit 1
+  install -d -m 700 -o t3 -g t3 /data/ssh-home
+fi
+
 # Never run executables from an earlier SSH-writable installation as root.
 for dir in /data/home /data/t3; do
   if [[ -L $dir || ( -e $dir && ! -O $dir ) ]]; then

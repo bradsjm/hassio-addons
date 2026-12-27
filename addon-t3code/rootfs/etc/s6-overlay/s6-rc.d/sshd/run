@@ -6,14 +6,10 @@ if ! jq -er '.ssh_authorized_key // "" | select(length > 0)' /data/options.json 
 fi
 if ! jq -er '.ssh_authorized_key | select(test("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/]+=*( [^\\r\\n]*)?\\z"))' /data/options.json > /run/t3-authorized-key ||
    ! ssh-keygen -lf /run/t3-authorized-key >/dev/null 2>&1; then
-  echo 'SSH disabled. Supply one OpenSSH public key without options.' >&2
+  echo 'OpenSSH disabled. Supply one OpenSSH public key without options.' >&2
   exit 0
 fi
 chmod 644 /run/t3-authorized-key
-# Isolate SSH sessions from T3 executables, credentials and add-on options.
-[[ ! -L /data/ssh-home ]] || exit 1
-install -d -m 700 -o t3 -g t3 /data/ssh-home
-chmod 600 /data/options.json
 install -d -m 755 /run/sshd
 install -d -m 700 /data/ssh
 if [[ ! -e /data/ssh/host_ed25519 ]]; then
